@@ -13,6 +13,17 @@ npm run build
 
 Vite requires Node.js 20.19+ or 22.12+.
 
+## Docker
+
+Build and start the production image from the repository root.
+
+```sh
+docker build -t hermes-ui .
+docker run --rm --name hermes-ui -p 8080:8080 hermes-ui
+```
+
+Open `http://localhost:8080` to check the container. For phone installation, serve the app at the root of an HTTPS domain and forward requests from your HTTPS reverse proxy to the container on port `8080`.
+
 ## Install on a phone
 
 Serve the contents of `dist/` over HTTPS after running `npm run build`. On Android, open the app in Chrome and choose **Install app** from the browser menu. On iPhone, open it in Safari, choose **Share → Add to Home Screen**, and enable **Open as Web App** if offered.
