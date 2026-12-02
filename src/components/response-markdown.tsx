@@ -1,8 +1,16 @@
 import Markdown, { type Components } from 'react-markdown'
+import { Link } from 'react-router-dom'
 import remarkGfm from 'remark-gfm'
 import { CodeBlock } from './code-block'
 
 const components: Components = {
+  a({ href, children }) {
+    if (href?.startsWith('/') && !href.startsWith('//')) return <Link to={href}>{children}</Link>
+    return <a href={href}>{children}</a>
+  },
+  table({ node: _node, children, ...props }) {
+    return <div className="overflow-x-auto"><table {...props}>{children}</table></div>
+  },
   pre({ node, children, ...props }) {
     const code = node?.children[0]
 
@@ -15,8 +23,8 @@ const components: Components = {
         : undefined
       const content = code.children[0]
 
-      if (languageClass && content?.type === 'text') {
-        return <CodeBlock code={content.value} language={languageClass.slice('language-'.length)} />
+      if (content?.type === 'text') {
+        return <CodeBlock code={content.value} language={languageClass?.slice('language-'.length) ?? 'text'} />
       }
     }
 
@@ -26,7 +34,7 @@ const components: Components = {
 
 export function ResponseMarkdown({ text }: { text: string }) {
   return (
-    <div className="prose max-w-none break-words dark:prose-invert">
+    <div className="prose min-w-0 max-w-none [overflow-wrap:anywhere] prose-p:my-0 prose-p:leading-[1.65] prose-p:[&+p]:mt-3 prose-code:rounded-md prose-code:bg-muted prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none dark:prose-invert">
       <Markdown components={components} remarkPlugins={[remarkGfm]} skipHtml>
         {text}
       </Markdown>
