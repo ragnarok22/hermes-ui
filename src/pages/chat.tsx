@@ -80,11 +80,17 @@ function ChatThread({ session }: { session: Session }) {
   const scroll = useRef<HTMLDivElement>(null)
   const shouldFollow = useRef(true)
   const busy = useDemo((state) => Boolean(state.runs[session.id]))
+  const latest = useRef({ count: session.messages.length, busy })
   const send = useDemo((state) => state.send)
   const stop = useDemo((state) => state.stop)
 
   useEffect(() => {
-    if (shouldFollow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
+    const count = session.messages.length
+    const changed = latest.current.count !== count || latest.current.busy !== busy
+    latest.current = { count, busy }
+    if (changed && shouldFollow.current && scroll.current) {
+      scroll.current.scrollTop = scroll.current.scrollHeight
+    }
   }, [session.messages.length, busy])
 
   function submit(prompt: Prompt) {
