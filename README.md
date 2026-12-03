@@ -17,26 +17,10 @@ A self-hosted web interface for [Hermes Agent](https://hermes-agent.nousresearch
 - **Scheduled tasks** can be listed, paused, resumed, and run on demand. New schedules are sent to Hermes as chat requests.
 - **Demo mode** works with sample data and includes filename-only attachments. File uploads are pending.
 
-## Quick start
+## Installation
 
-[Enable the API on your Hermes gateway](INSTALLATION.md#enable-the-hermes-api), then run these commands with Node.js 24.
-
-```sh
-git clone https://github.com/ragnarok22/hermes-ui.git
-cd hermes-ui
-npm ci
-npm run build
-npm start
-```
-
-On the first run, open the private setup link printed by the server and enter the gateway URL and API key. Once configured, open [http://127.0.0.1:8080](http://127.0.0.1:8080) and start a chat.
-
-[Installation guide](INSTALLATION.md) covers Docker, unattended setup, demo mode, and phone installation.
-
-## Ask Hermes to set it up
-
-Copy this prompt into your Hermes Agent.
+Follow the [installation guide](INSTALLATION.md), or copy this prompt into Hermes Agent:
 
 ```text
-Install and configure Hermes UI for my active Hermes profile. Follow https://github.com/ragnarok22/hermes-ui/blob/main/INSTALLATION.md and use the local Node.js setup unless I ask for Docker. Reuse my gateway and API key when available, preserve my existing configuration, keep the services on loopback, and keep credentials out of chat and logs. If restarting the gateway would interrupt this conversation, tell me how to resume first. Verify the UI can reach the gateway, then give me the local URL and show me how to start a chat, browse skills, and manage scheduled tasks.
+Install Hermes UI for my active profile using https://github.com/ragnarok22/hermes-ui/blob/main/INSTALLATION.md.
 ```

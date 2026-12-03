@@ -2,6 +2,13 @@
 
 Use a recent [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart) installation with a configured model provider for live use. You also need Git and either [Node.js 24](https://nodejs.org/en/download) with npm or [Docker](https://docs.docker.com/get-docker/). Node.js 24 matches the Docker image. To try the interface without an agent, skip to [Demo mode](#demo-mode).
 
+## When Hermes installs the UI
+
+1. Configure Hermes UI for the active Hermes profile. Use the local [Node.js setup](#nodejs) unless the user asks for [Docker](#docker).
+2. Reuse the existing gateway and API key when available, preserve the profile's configuration, keep services on loopback, and keep credentials out of chat and logs.
+3. If restarting the gateway would interrupt the current conversation, tell the user how to resume before restarting it.
+4. [Verify that the UI can reach the gateway](#verify-and-use-the-ui), then give the user the local URL and show them how to start a chat, browse skills, and manage scheduled tasks.
+
 ## Enable the Hermes API
 
 1. Edit the `.env` for the profile you want to connect. The default is `~/.hermes/.env`. A standard named profile uses `~/.hermes/profiles/<name>/.env`. Update the relevant entries in place. Keep the current API key and port if they are already configured. Otherwise, create a strong random key and keep it private.
