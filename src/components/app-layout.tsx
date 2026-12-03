@@ -2,6 +2,7 @@ import {
   ArrowUpCircle,
   Bookmark,
   ChevronDown,
+  ChevronRight,
   Clock,
   History,
   Menu,
@@ -184,7 +185,7 @@ function SidebarFooter({
   const diagnosticsLabel = `Server diagnostics, ${status.label}`
 
   return (
-    <div className="relative mt-1 shrink-0 border-t border-sidebar-border pt-2 pr-[50px] group-data-[collapsible=icon]/sidebar:pr-0 group-data-[collapsible=icon]/sidebar:pb-10 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out">
+    <div className="mt-1 shrink-0 border-t border-sidebar-border pt-2">
       {updateAvailable && (
         <Link
           to="/diagnostics#updates"
@@ -192,59 +193,74 @@ function SidebarFooter({
           title="Update available"
           className={cn(
             sidebarNavClasses,
-            'mb-1 min-h-11 bg-amber-300 font-medium whitespace-nowrap text-amber-950 hover:bg-amber-400 md:min-h-9 dark:hover:bg-amber-200',
+            'mb-1.5 min-h-11 gap-2 border border-amber-600/25 bg-amber-500/10 text-xs font-medium text-amber-800 hover:bg-amber-500/20 md:min-h-8 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-300 dark:hover:bg-amber-400/20',
+            'group-data-[collapsible=icon]/sidebar:min-h-9 group-data-[collapsible=icon]/sidebar:justify-center group-data-[collapsible=icon]/sidebar:px-0',
           )}
         >
-          <ArrowUpCircle aria-hidden="true" size={18} />
-          <span className={sidebarLabelClasses}>Update available</span>
+          <ArrowUpCircle aria-hidden="true" className="size-4" />
+          <span className="flex-1 truncate group-data-[collapsible=icon]/sidebar:sr-only">
+            Update available
+          </span>
+          <ChevronRight
+            aria-hidden="true"
+            className="size-3.5 opacity-70 group-data-[collapsible=icon]/sidebar:hidden"
+          />
         </Link>
       )}
-      <NavLink
-        to="/diagnostics"
-        onClick={onNavigate}
-        className={({ isActive }) =>
-          cn(
-            'flex items-center gap-2.5 overflow-hidden rounded-lg px-2.5 py-2 hover:bg-accent group-data-[collapsible=icon]/sidebar:pl-[3px] group-data-[collapsible=icon]/sidebar:pr-1 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out',
-            isActive && 'bg-accent',
-          )
-        }
-        aria-label={diagnosticsLabel}
-        title={diagnosticsLabel}
-      >
-        <span
-          aria-hidden="true"
-          className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-[13px] font-semibold"
+      <div className="relative pr-[50px] group-data-[collapsible=icon]/sidebar:pr-0 group-data-[collapsible=icon]/sidebar:pb-10 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out">
+        <NavLink
+          to="/diagnostics"
+          onClick={onNavigate}
+          className={({ isActive }) =>
+            cn(
+              'flex items-center gap-2.5 overflow-hidden rounded-lg px-2.5 py-2 hover:bg-accent group-data-[collapsible=icon]/sidebar:pl-[3px] group-data-[collapsible=icon]/sidebar:pr-1 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out',
+              isActive && 'bg-accent',
+            )
+          }
+          aria-label={diagnosticsLabel}
+          title={diagnosticsLabel}
         >
-          {name[0]}
-        </span>
-        <div className={cn('min-w-0 whitespace-nowrap', sidebarLabelClasses)}>
-          <div className="truncate text-sm font-medium">{name}</div>
-          <div className="flex text-xs text-muted-foreground">
-            <StatusLabel {...status} />
+          <span
+            aria-hidden="true"
+            className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-[13px] font-semibold"
+          >
+            {name[0]}
+          </span>
+          <div className={cn('min-w-0 whitespace-nowrap', sidebarLabelClasses)}>
+            <div className="truncate text-sm font-medium">{name}</div>
+            <div className="flex text-xs text-muted-foreground">
+              <StatusLabel {...status} />
+            </div>
           </div>
-        </div>
-      </NavLink>
-      <Button
-        variant="ghost"
-        size="icon-lg"
-        aria-label={themeLabel}
-        title={themeLabel}
-        onClick={() => toggleTheme(!dark)}
-        className="absolute right-2.5 bottom-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
-      >
-        <span aria-hidden="true" className="grid">
-          <span
-            className={cn(themeIconClasses, dark ? 'rotate-0 opacity-100' : '-rotate-75 opacity-0')}
-          >
-            <Sun />
+        </NavLink>
+        <Button
+          variant="ghost"
+          size="icon-lg"
+          aria-label={themeLabel}
+          title={themeLabel}
+          onClick={() => toggleTheme(!dark)}
+          className="absolute right-2.5 bottom-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
+        >
+          <span aria-hidden="true" className="grid">
+            <span
+              className={cn(
+                themeIconClasses,
+                dark ? 'rotate-0 opacity-100' : '-rotate-75 opacity-0',
+              )}
+            >
+              <Sun />
+            </span>
+            <span
+              className={cn(
+                themeIconClasses,
+                dark ? 'rotate-75 opacity-0' : 'rotate-0 opacity-100',
+              )}
+            >
+              <Moon />
+            </span>
           </span>
-          <span
-            className={cn(themeIconClasses, dark ? 'rotate-75 opacity-0' : 'rotate-0 opacity-100')}
-          >
-            <Moon />
-          </span>
-        </span>
-      </Button>
+        </Button>
+      </div>
     </div>
   )
 }
