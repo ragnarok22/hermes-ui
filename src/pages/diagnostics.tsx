@@ -152,6 +152,8 @@ function VersionDetails({
 }) {
   const available = isUpdateAvailable(installed, release?.version)
   const update = available ? release : undefined
+  const upToDate = available === false
+  const tone = update ? 'warning' : upToDate ? 'healthy' : 'neutral'
   const updateDraft =
     name === 'Hermes UI' && installed && update
       ? [
@@ -165,32 +167,16 @@ function VersionDetails({
 
   let label = 'Could not check for updates'
   if (update) label = `Update available · ${update.version}`
-  else if (available === false) label = 'Up to date'
+  else if (upToDate) label = 'Up to date'
   else if (checking) label = 'Checking…'
 
   return (
-    <li className="flex items-start justify-between gap-3 px-4 py-4">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-4 py-4">
       <div className="min-w-0">
         <h3 className="text-sm font-medium">{name}</h3>
         <p className="mt-0.5 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           {installed ? `Installed: ${installed}` : 'Version not reported'}
         </p>
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span role="status">
-            <StatusLabel label={label} tone={update ? 'warning' : 'neutral'} />
-          </span>
-          {update && (
-            <a
-              href={update.url}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`View ${name} release notes for ${update.version}`}
-              className="inline-flex items-center gap-1 rounded-sm font-medium underline underline-offset-2 hover:text-foreground"
-            >
-              Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
-            </a>
-          )}
-        </div>
       </div>
       {updateDraft && (
         <Button asChild size="lg" className="rounded-full px-3">
@@ -200,6 +186,22 @@ function VersionDetails({
           </Link>
         </Button>
       )}
+      <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span role="status" className={upToDate ? 'text-success' : undefined}>
+          <StatusLabel label={label} tone={tone} />
+        </span>
+        {update && (
+          <a
+            href={update.url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`View ${name} release notes for ${update.version}`}
+            className="inline-flex items-center gap-1 rounded-sm font-medium underline underline-offset-2 hover:text-foreground"
+          >
+            Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
+          </a>
+        )}
+      </div>
     </li>
   )
 }

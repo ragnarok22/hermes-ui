@@ -470,17 +470,30 @@ function ChatSearch({ onSelect }: { onSelect: () => void }) {
     [index, needle],
   )
   const { error, fetchNextPage, isFetching } = older
-  const pageCount = older.data?.pages.length
   const searching = Boolean(needle) && hasMore && !error
   const loading = head.isLoading || (!searching && isFetching)
   const requestError = head.error ?? error
   const empty = !results.length && !hasMore
   const canLoadMore = hasMore && !searching && !isFetching && !error
 
-  // Continue as each page arrives, including pages requested by the other history view.
   useEffect(() => {
-    if (searching && !isFetching) void fetchNextPage({ cancelRefetch: false })
-  }, [fetchNextPage, isFetching, pageCount, searching])
+    if (!searching) return
+    let stopped = false
+
+    async function searchOlderPages() {
+      while (!stopped) {
+        // Join a request already running in the sidebar without canceling it.
+        const page = await fetchNextPage({ cancelRefetch: false })
+        if (page.isError || (page.data && !page.hasNextPage)) return
+      }
+    }
+
+    void searchOlderPages()
+    return () => {
+      // Leave the shared request alone; stop scheduling new pages for this search.
+      stopped = true
+    }
+  }, [fetchNextPage, searching])
 
   return (
     <>
