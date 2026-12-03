@@ -129,6 +129,45 @@ function dashboardRoutes(app, config) {
     }
     return send(c, '/api/skills/hub/install', { payload: { identifier: payload.identifier } })
   })
+  const cronPath = '/api/cron/jobs'
+  const cronFields = new Set([
+    'name',
+    'schedule',
+    'prompt',
+    'timezone',
+    'skills',
+    'deliver',
+    'no_agent',
+    'script',
+    'model',
+    'provider',
+  ])
+  // Multiplexed gateway URLs select a profile explicitly. Otherwise the Dashboard
+  // is expected to be running on the same profile as the gateway.
+  const profile = config.url?.pathname.match(/\/p\/([a-z0-9_-]+)\/?$/)?.[1]
+  const cronSearch = profile ? new URLSearchParams({ profile }).toString() : ''
+  app.get('/hermes/dashboard/api/cron/delivery-targets', (c) =>
+    send(c, '/api/cron/delivery-targets', { search: cronSearch }),
+  )
+  const writeCronJob = async (c, id) => {
+    if (id !== undefined && !/^[a-f0-9]{12}$/.test(id)) return c.notFound()
+    const fields = await c.req.json().catch(() => null)
+    if (
+      !fields ||
+      typeof fields !== 'object' ||
+      Array.isArray(fields) ||
+      !Object.keys(fields).length ||
+      Object.keys(fields).some((name) => !cronFields.has(name))
+    ) {
+      return c.json({ error: 'Only scheduled task settings can be saved here.' }, 400)
+    }
+    return send(c, id ? `${cronPath}/${id}` : cronPath, {
+      search: cronSearch,
+      payload: id ? { updates: fields } : fields,
+    })
+  }
+  app.post('/hermes/dashboard/api/cron/jobs', (c) => writeCronJob(c))
+  app.put('/hermes/dashboard/api/cron/jobs/:id', (c) => writeCronJob(c, c.req.param('id')))
   app.get('/hermes/dashboard/api/actions/:name/status', (c) => {
     const name = c.req.param('name')
     if (!/^skills-install-[a-z0-9-]{1,48}-[a-f0-9]{8}$/.test(name)) return c.notFound()

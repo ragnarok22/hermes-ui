@@ -28,11 +28,12 @@ export function modelKey({ model, provider }: ModelSelection) {
   return JSON.stringify([provider, model])
 }
 
-export function useModels() {
+export function useModels(enabled = true) {
   return useQuery({
     queryKey: ['hermes', 'models'],
     queryFn: ({ signal }) =>
       request<ModelInventory>('/api/model/options?include_unconfigured=false', { signal }),
+    enabled,
     staleTime: 60_000,
   })
 }

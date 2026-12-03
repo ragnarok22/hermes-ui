@@ -1,141 +1,147 @@
-import { ArrowUp, CalendarClock, Clock } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ArrowUp, CalendarClock, CircleAlert, Clock, Plus, Send, Terminal } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { controlJob, deleteJob, jobsKey, updateJob, useJobs, type HermesJob } from '@/api/jobs'
+import { controlJob, deleteJob, jobsKey, useJobs, type HermesJob } from '@/api/jobs'
 import { PageContent } from '@/components/page-content'
 import { RenameDeleteActions, type RenameDeleteAction } from '@/components/rename-delete-actions'
 import { RequestState } from '@/components/request-state'
+import { TaskEditor } from '@/components/task-editor'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { useRuns } from '@/hooks/use-hermes-runs'
 import { jobPlaceholder } from '@/lib/chat-copy'
 import { cn } from '@/lib/utils'
 
-const statusColor = { success: 'bg-success', failed: 'bg-destructive', idle: 'bg-input' }
+const lastRunLabels: Partial<Record<string, string>> = {
+  ok: 'Succeeded',
+  error: 'Execution failed',
+  blocked_config: 'Configuration blocked',
+  delivery_failed: 'Delivery failed',
+  delivery_queued: 'Delivery queued',
+  cancelled: 'Canceled',
+}
+const failureStatuses = new Set(['error', 'blocked_config', 'delivery_failed'])
+const repeatedFailure = 3
+const dateFormat = { dateStyle: 'medium', timeStyle: 'short' } as const
+const localFormatter = new Intl.DateTimeFormat('en-GB', dateFormat)
 
-type Job = {
-  name: string
-  schedule: string
-  cron: string
-  next: string
-  last: string
-  status: keyof typeof statusColor
-  enabled: boolean
+function timestamp(value?: string | null, zone?: string | null) {
+  if (!value) return
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return
+  if (zone) {
+    try {
+      return new Intl.DateTimeFormat('en-GB', { ...dateFormat, timeZone: zone }).format(date)
+    } catch {
+      // Older or hand-edited tasks can carry a timezone the browser doesn't recognize.
+    }
+  }
+  return localFormatter.format(date)
 }
 
-function TaskRow({
-  job,
-  running,
-  onToggle,
-  onRun,
-  actions,
-}: {
-  job: Job
-  running: boolean
-  onToggle: (enabled: boolean) => void
-  onRun: () => void
-  actions: React.ReactNode
-}) {
+function TaskError({ job }: { job: HermesJob }) {
+  const deliveryError = job.last_status === 'delivery_failed'
+  const current = deliveryError ? job.last_delivery_error || job.last_error : job.last_error
+  const detail = current || job.last_failure?.detail
+  if (!detail) return null
+  const at = timestamp(current ? job.last_run_at : job.last_failure?.at, job.timezone)
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 px-[18px] py-4 hover:bg-sidebar">
-      <div className="min-w-0 flex-[1_1_245px]">
-        <h2 className="text-[15px] font-medium [overflow-wrap:anywhere]">{job.name}</h2>
-        <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-          {job.schedule}
-          {job.cron && (
-            <code className="rounded-md bg-muted px-1.5 text-xs text-foreground">{job.cron}</code>
-          )}
-        </div>
-      </div>
-      <div className="flex min-w-40 flex-[0_1_190px] flex-col gap-1 text-[13px] text-muted-foreground">
-        <p>
-          Next <span className="text-foreground">{job.enabled ? job.next : 'Paused'}</span>
-        </p>
-        <p className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]" aria-live="polite">
-          <span
-            aria-hidden="true"
-            className={cn(
-              'mt-1 size-2 shrink-0 rounded-full',
-              running ? 'bg-info motion-safe:animate-pulse' : statusColor[job.status],
-            )}
-          />
-          {running ? 'Processing…' : job.last}
-        </p>
-      </div>
-      <div className="flex items-center gap-3">
-        <Button
-          variant="outline"
-          size="lg"
-          className="rounded-full font-normal"
-          disabled={running}
-          aria-label={'Run now: ' + job.name}
-          onClick={onRun}
-        >
-          Run now
-        </Button>
-        <Switch
-          aria-label={'Enable ' + job.name}
-          checked={job.enabled}
-          disabled={running}
-          onCheckedChange={onToggle}
-        />
-        {actions}
-      </div>
-    </li>
+    <details className="mt-3 rounded-lg border bg-background px-3 py-2 text-xs text-muted-foreground">
+      <summary className="cursor-pointer font-medium">
+        {current && deliveryError ? 'Last delivery error' : 'Last execution error'}
+        {at ? ` · ${at}` : ''}
+      </summary>
+      <p className="mt-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{detail}</p>
+    </details>
   )
 }
 
-const formatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
-
-function timestamp(value?: string | null) {
-  const date = value ? new Date(value) : undefined
-  return date && !Number.isNaN(date.getTime()) ? formatter.format(date) : undefined
-}
-
-function ScheduledTaskRow({ job }: { job: HermesJob }) {
+function ScheduledTaskRow({
+  job,
+  onEdit,
+}: {
+  job: HermesJob
+  onEdit: (trigger: HTMLButtonElement | null) => void
+}) {
   const [dialog, setDialog] = useState<RenameDeleteAction['type']>()
   const query = useQueryClient()
   const action = useMutation({
-    mutationFn: (choice: RenameDeleteAction | { type: 'pause' | 'resume' | 'run' }) => {
-      if (choice.type === 'rename') return updateJob(job.id, choice.name)
-      if (choice.type === 'delete') return deleteJob(job.id)
-      return controlJob(job.id, choice.type)
-    },
+    mutationFn: (choice: 'pause' | 'resume' | 'run' | 'delete') =>
+      choice === 'delete' ? deleteJob(job.id) : controlJob(job.id, choice),
     onSuccess: () => {
       setDialog(undefined)
       void query.invalidateQueries({ queryKey: jobsKey })
     },
   })
-  const failed = job.last_status === 'error' || job.last_status === 'delivery_failed'
-  const last = timestamp(job.last_run_at)
-  const result =
-    job.last_status === 'ok'
-      ? 'Succeeded'
-      : job.last_status === 'delivery_failed'
-        ? 'Delivery failed'
-        : job.last_status === 'error'
-          ? 'Error'
-          : job.last_status === 'cancelled'
-            ? 'Canceled'
-            : undefined
-  const view: Job = {
-    name: job.name,
-    schedule: job.schedule_display ?? job.schedule?.display ?? '',
-    cron: job.schedule?.expr ?? '',
-    next: timestamp(job.next_run_at) ?? 'No upcoming run',
-    last: [result, last, job.last_error].filter(Boolean).join(' · ') || 'No runs yet',
-    enabled: job.enabled,
-    status: failed ? 'failed' : job.last_status === 'ok' ? 'success' : 'idle',
-  }
+  const running = job.state === 'running' || Boolean(job.live_execution)
+  const busy = action.isPending || running
+  const timing = typeof job.schedule === 'string' ? { display: job.schedule } : job.schedule
+  const schedule = job.schedule_display || timing?.display || timing?.expr
+  const next = timestamp(job.next_run_at, job.timezone)
+  const last = timestamp(job.last_run_at, job.timezone)
+  const status = job.last_status ?? ''
+  const result = lastRunLabels[status]
+  const failed = failureStatuses.has(status)
+  const streak = job.failure_streak ?? 0
+  const skills = job.skills ?? (job.skill ? [job.skill] : [])
+  const statusDot = failed ? 'bg-destructive' : status === 'ok' ? 'bg-success' : 'bg-input'
+
   return (
-    <>
-      <TaskRow
-        job={view}
-        running={action.isPending || job.state === 'running'}
-        onToggle={(enabled) => action.mutate({ type: enabled ? 'resume' : 'pause' })}
-        onRun={() => action.mutate({ type: 'run' })}
-        actions={
+    <li className="px-[18px] py-4 hover:bg-sidebar">
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-[1_1_245px]">
+          <h3 className="text-[15px] font-medium [overflow-wrap:anywhere]">{job.name}</h3>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+            {schedule}
+            {timing?.expr && timing.expr !== schedule && (
+              <code className="rounded-md bg-muted px-1.5 text-xs text-foreground">{timing.expr}</code>
+            )}
+            {job.timezone && <span className="rounded-md bg-muted px-1.5 text-xs">{job.timezone}</span>}
+          </div>
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            {job.deliver && (
+              <span className="inline-flex min-w-0 items-start gap-1.5">
+                <Send aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+                {job.deliver === 'local' ? 'Local only' : job.deliver}
+              </span>
+            )}
+            {job.no_agent ? (
+              <span className="inline-flex min-w-0 items-start gap-1.5">
+                <Terminal aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+                {job.script || 'Script only'}
+              </span>
+            ) : (
+              <>
+                {skills.length > 0 && (
+                  <span title={skills.join(', ')}>{skills.length} {skills.length === 1 ? 'skill' : 'skills'}</span>
+                )}
+                {job.model && <span>Pinned: {job.model}{job.provider ? ` · ${job.provider}` : ''}</span>}
+              </>
+            )}
+          </div>
+        </div>
+        <div className="flex min-w-40 flex-[0_1_185px] flex-col items-start gap-1.5 text-[13px] text-muted-foreground">
+          <p>
+            {job.state === 'completed' ? 'Schedule complete' : job.enabled ? (
+              <>Next <span className="text-foreground">{next ?? '—'}</span></>
+            ) : 'Paused'}
+          </p>
+          <p className="flex min-w-0 items-start gap-1.5" aria-live="polite">
+            <span aria-hidden="true" className={cn('mt-1.5 size-2 shrink-0 rounded-full', running ? 'bg-info motion-safe:animate-pulse' : statusDot)} />
+            {running ? 'Running…' : [result, last].filter(Boolean).join(' · ') || 'No runs yet'}
+          </p>
+          {streak > 0 && (
+            <span className={cn('rounded-md bg-muted px-1.5 py-0.5 text-xs', streak >= repeatedFailure && 'bg-destructive/10 font-medium text-destructive')}>
+              {streak} {streak === 1 ? 'failure' : 'failures'} in a row
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          <Button variant="outline" size="lg" className="rounded-full font-normal" disabled={busy} aria-label={'Run now: ' + job.name} onClick={() => action.mutate('run')}>
+            Run now
+          </Button>
+          <Switch aria-label={'Enable ' + job.name} checked={job.enabled} disabled={busy} onCheckedChange={(enabled) => action.mutate(enabled ? 'resume' : 'pause')} />
           <RenameDeleteActions
             kind="task"
             name={job.name}
@@ -144,18 +150,16 @@ function ScheduledTaskRow({ job }: { job: HermesJob }) {
               if (nextAction) action.reset()
               setDialog(nextAction)
             }}
-            onSubmit={action.mutate}
+            onEdit={onEdit}
+            onSubmit={() => action.mutate('delete')}
             isPending={action.isPending}
             error={<RequestState error={action.error} />}
           />
-        }
-      />
-      {action.error && !dialog && (
-        <li className="px-4">
-          <RequestState error={action.error} />
-        </li>
-      )}
-    </>
+        </div>
+      </div>
+      <TaskError job={job} />
+      {!dialog && <RequestState error={action.error} />}
+    </li>
   )
 }
 
@@ -164,11 +168,14 @@ export function TasksPage() {
   const { openConversation } = useRuns()
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
+  const [editor, setEditor] = useState<{ job?: HermesJob; trigger: HTMLButtonElement | null }>()
   const taskInput = useRef<HTMLInputElement>(null)
   const hasDraft = Boolean(draft.trim())
-  const hasJobs = (jobs.data?.length ?? 0) > 0
+  const listedJobs = jobs.data ?? []
+  const hasJobs = listedJobs.length > 0
   const showEmpty = !hasJobs && jobs.isSuccess
-  const create = useMutation({
+  const needsAttention = listedJobs.filter((job) => (job.failure_streak ?? 0) >= repeatedFailure).length
+  const ask = useMutation({
     mutationFn: (text: string) => openConversation({ text, attachments: [] }),
     onSuccess: (id) => void navigate('/c/' + encodeURIComponent(id)),
   })
@@ -177,48 +184,57 @@ export function TasksPage() {
     <PageContent
       className="max-w-[880px]"
       title="Scheduled tasks"
-      description="Tell Hermes what to do and when to run it."
+      description="Set up recurring work and see how your latest runs went."
+      action={
+        <Button size="lg" className="rounded-full" onClick={(event) => setEditor({ trigger: event.currentTarget })}>
+          <Plus aria-hidden="true" />
+          New task
+        </Button>
+      }
     >
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          if (!hasDraft || create.isPending) return
-          create.mutate(draft)
+          if (hasDraft && !ask.isPending) ask.mutate(draft)
         }}
         className="flex items-center gap-2.5 rounded-[28px] border py-2 pl-[18px] pr-2 shadow-[0_2px_10px_rgba(0,0,0,0.04)] focus-within:border-ring"
       >
         <Clock aria-hidden="true" className="size-[18px] shrink-0 text-muted-foreground" />
         <input
           ref={taskInput}
-          aria-label="New task"
+          aria-label="Describe a task for Hermes"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           placeholder="Describe a task…"
           className="min-w-0 flex-1 bg-transparent placeholder:text-muted-foreground/75 focus-visible:outline-none"
         />
-        <Button
-          size="lg"
-          className="h-10 rounded-full px-[18px]"
-          type="submit"
-          disabled={!hasDraft || create.isPending}
-        >
-          Create
+        <Button size="lg" className="h-10 rounded-full px-[18px]" type="submit" disabled={!hasDraft || ask.isPending}>
+          Ask Hermes
         </Button>
       </form>
-      <RequestState error={create.error} />
-      <RequestState
-        loading={jobs.isLoading}
-        error={jobs.error}
-        retry={() => {
-          void jobs.refetch()
-        }}
-      />
+      <RequestState error={ask.error} />
+      <RequestState loading={jobs.isLoading} error={jobs.error} retry={() => void jobs.refetch()} />
+      {needsAttention > 0 && (
+        <div role="status" className="flex items-start gap-2.5 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm">
+          <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />
+          <p>
+            <span className="font-medium">{needsAttention} {needsAttention === 1 ? 'task has' : 'tasks have'} failed repeatedly.</span>{' '}
+            <span className="text-muted-foreground">Open the last error for details.</span>
+          </p>
+        </div>
+      )}
       {hasJobs && (
-        <ul className="divide-y divide-border overflow-hidden rounded-2xl border">
-          {jobs.data?.map((job) => (
-            <ScheduledTaskRow key={job.id} job={job} />
-          ))}
-        </ul>
+        <section className="overflow-hidden rounded-2xl border" aria-labelledby="task-list-heading">
+          <div className="flex items-center justify-between gap-2 border-b bg-sidebar/60 px-[18px] py-3">
+            <h2 id="task-list-heading" className="text-sm font-medium">Tasks</h2>
+            <span className="text-xs tabular-nums text-muted-foreground">{listedJobs.filter(({ enabled }) => enabled).length} active</span>
+          </div>
+          <ul className="divide-y divide-border">
+            {listedJobs.map((job) => (
+              <ScheduledTaskRow key={job.id} job={job} onEdit={(trigger) => setEditor({ job, trigger })} />
+            ))}
+          </ul>
+        </section>
       )}
       {showEmpty && (
         <section
@@ -248,6 +264,9 @@ export function TasksPage() {
             {hasDraft ? 'Continue editing' : 'Try an example'}
           </Button>
         </section>
+      )}
+      {editor && (
+        <TaskEditor job={editor.job} trigger={editor.trigger} onClose={() => setEditor(undefined)} />
       )}
     </PageContent>
   )

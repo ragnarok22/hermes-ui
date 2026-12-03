@@ -3,7 +3,7 @@ import { json, request } from './client'
 
 type HermesSkill = { name: string; description?: string; category?: string }
 
-export function useSkills() {
+export function useSkills(enabled = true) {
   return useQuery({
     queryKey: installedSkillsKey,
     queryFn: async ({ signal }) => {
@@ -12,6 +12,7 @@ export function useSkills() {
       })
       return Array.isArray(result) ? result : result.data
     },
+    enabled,
   })
 }
 

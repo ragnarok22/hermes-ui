@@ -30,6 +30,7 @@ export function RenameDeleteActions({
   action,
   onActionChange,
   onSubmit,
+  onEdit,
   isPending,
   error,
   disabled,
@@ -40,6 +41,7 @@ export function RenameDeleteActions({
   action: RenameDeleteAction['type'] | undefined
   onActionChange: (action: RenameDeleteAction['type'] | undefined) => void
   onSubmit: (action: RenameDeleteAction) => void
+  onEdit?: (trigger: HTMLButtonElement | null) => void
   isPending: boolean
   error: ReactNode
   disabled?: boolean
@@ -72,7 +74,11 @@ export function RenameDeleteActions({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => open('rename')}>Rename</DropdownMenuItem>
+          {onEdit ? (
+            <DropdownMenuItem onSelect={() => onEdit(trigger.current)}>Edit</DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => open('rename')}>Rename</DropdownMenuItem>
+          )}
           <DropdownMenuItem variant="destructive" onSelect={() => open('delete')}>
             Delete
           </DropdownMenuItem>
