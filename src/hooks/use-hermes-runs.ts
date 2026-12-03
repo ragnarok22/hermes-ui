@@ -3,11 +3,12 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { ApiError, isRecord } from '@/api/client'
 import { jobsKey } from '@/api/jobs'
 import { createSession, sessionKeys } from '@/api/sessions'
-import { getRun, respondToApproval, respondToClarification, runEventsPath, startRun, stopRun, type ApprovalChoice, type ControlIdentity } from '@/api/runs'
+import { getRun, resolveUnknownRun, respondToApproval, respondToClarification, runEventsPath, startRun, stopRun, unknownRunIdentity, type ApprovalChoice, type ControlIdentity, type RunStatus, type UnknownRunIdentity } from '@/api/runs'
 import { readSse } from '@/api/sse'
 import type { ModelSelection } from '@/api/models'
 import type { ReasoningMode } from '@/lib/chat-copy'
 import { createId } from '@/lib/id'
+import { forgetRun, trackedRun, trackRun } from '@/lib/tracked-runs'
 import type { Message, ToolCall } from '@/mockup-data'
 
 const validChoices = new Set<ApprovalChoice>(['once', 'session', 'always', 'deny'])
@@ -19,9 +20,11 @@ export type RunControl = ControlIdentity & { key: string } & (
 )
 
 type LiveTool = ToolCall & { id: string; failed?: boolean }
+export type RunReview = { canResolve: boolean; pending?: boolean; error?: string }
+
 type LiveTurn = {
   key: string
-  text: string
+  text?: string
   output: string
   tools: LiveTool[]
   controls: RunControl[]
@@ -33,6 +36,9 @@ type LiveTurn = {
   error?: string
   disconnected?: boolean
   admissionUncertain?: boolean
+  checking?: boolean
+  review?: RunReview
+  reviewed?: boolean
   before: Set<string>
 }
 
@@ -41,6 +47,7 @@ type ActiveRun = {
   id?: string
   cursor?: string
   reconnectable?: boolean
+  review?: { identity?: UnknownRunIdentity; pending?: boolean }
   stopRequested: boolean
   controller: AbortController
 }
@@ -147,23 +154,83 @@ export function useRunController() {
     setTurns((current) => current[id]?.key === run.key ? { ...current, [id]: change(current[id]) } : current)
   }
 
-  async function finish(id: string, run: ActiveRun, status: string, output?: string, error?: string) {
+  function finish(id: string, run: ActiveRun, status: string, output?: string, error?: string) {
     update(id, run, (turn) => ({
       ...turn, running: false, stopping: false, controls: [], output: output || turn.output,
+      checking: false, disconnected: false, review: undefined, reviewed: status === 'reviewed',
       elapsed: (Date.now() - turn.startedAt) / 1000,
       error: error ?? (status === 'failed' ? 'Hermes could not complete the response.' : status === 'interrupted' ? 'The run was interrupted.' : undefined),
     }))
-    if (active.current.get(id) === run) active.current.delete(id)
+    if (active.current.get(id) === run) {
+      active.current.delete(id)
+      if (run.id) forgetRun(id, run.id)
+    }
     void query.invalidateQueries({ queryKey: sessionKeys.detail(id) })
     void query.invalidateQueries({ queryKey: sessionKeys.messages(id) })
     void query.invalidateQueries({ queryKey: sessionKeys.list })
     void query.invalidateQueries({ queryKey: jobsKey })
   }
 
-  async function stream(id: string, run: ActiveRun, runId: string) {
+  function observeStatus(id: string, run: ActiveRun, status: RunStatus) {
+    if (terminalStatuses.has(status.status)) {
+      finish(id, run, status.status, status.output, status.error)
+      return true
+    }
+    if (status.status === 'unknown') {
+      const identity = status.run_id === run.id ? unknownRunIdentity(status) : undefined
+      run.review = { identity }
+      run.reconnectable = !identity
+      run.stopRequested = false
+      update(id, run, (turn) => ({
+        ...turn, checking: false, running: false, stopping: false, disconnected: false, controls: [],
+        output: status.output || turn.output, error: undefined, review: { canResolve: Boolean(identity) },
+      }))
+      void query.invalidateQueries({ queryKey: sessionKeys.messages(id) })
+      return true
+    }
+    run.review = undefined
+    const controls = status.pending_controls?.flatMap((value) => {
+      const control = controlFrom(String(value.kind), value)
+      return control ? [control] : []
+    })
+    update(id, run, (turn) => ({
+      ...turn, running: true, checking: false, review: undefined, controls: controls ?? turn.controls,
+    }))
+    return false
+  }
+
+  function pauseTracking(id: string, run: ActiveRun, error: string, running = false) {
+    run.reconnectable = true
+    update(id, run, (turn) => ({ ...turn, running, checking: false, disconnected: true, error, controls: [] }))
+  }
+
+  async function stream(id: string, run: ActiveRun, runId: string, pollFirst = false) {
     const signal = run.controller.signal
     let attempts = 0
-    while (!signal.aborted) {
+    while (!signal.aborted && !run.review) {
+      if (pollFirst || attempts > 0) {
+        let missing = false
+        try {
+          const status = await getRun(runId, signal)
+          if (signal.aborted || observeStatus(id, run, status)) return
+        } catch (error) {
+          if (signal.aborted) return
+          if (error instanceof ApiError) {
+            missing = error.status === 404
+            if (error.status === 401 || error.status === 403) {
+              pauseTracking(id, run, error.message)
+              return
+            }
+          }
+        }
+        if (attempts > 6) {
+          if (missing) finish(id, run, 'unavailable', undefined, 'Hermes no longer reports this run. Check the result before repeating your request.')
+          else pauseTracking(id, run, 'Connection to the run was lost. Check its status before repeating your request.', true)
+          return
+        }
+        if (attempts > 0) await delay(Math.min(500 * 2 ** (attempts - 1), 8000), signal).catch(() => undefined)
+        if (signal.aborted) return
+      }
       try {
         for await (const frame of readSse(runEventsPath(runId), signal, run.cursor)) {
           if (frame.id !== undefined && run.cursor !== undefined && Number(frame.id) <= Number(run.cursor)) continue
@@ -174,8 +241,9 @@ export function useRunController() {
           const event = { ...payload, event: typeof payload.event === 'string' ? payload.event : frame.event }
           if (event.event.startsWith('run.')) {
             const status = event.event.slice(4)
+            if (status === 'unknown') break
             if (terminalStatuses.has(status)) {
-              await finish(id, run, status, typeof payload.output === 'string' ? payload.output : undefined, typeof payload.error === 'string' ? payload.error : undefined)
+              finish(id, run, status, typeof payload.output === 'string' ? payload.output : undefined, typeof payload.error === 'string' ? payload.error : undefined)
               return
             }
           }
@@ -183,50 +251,23 @@ export function useRunController() {
             // Status provides the final answer even if the retained event window has gaps.
             update(id, run, (turn) => ({ ...turn, output: '', tools: [], controls: [] }))
           } else {
-            update(id, run, (turn) => ({ ...applyEvent(turn, event), elapsed: (Date.now() - turn.startedAt) / 1000 }))
+            update(id, run, (turn) => ({ ...applyEvent(turn, event), checking: false, running: true, elapsed: (Date.now() - turn.startedAt) / 1000 }))
           }
         }
       } catch (error) {
         if (signal.aborted) return
-        if (error instanceof ApiError && error.status === 401) {
-          await finish(id, run, 'failed', undefined, error.message)
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          pauseTracking(id, run, error.message)
           return
         }
       }
-      if (signal.aborted) return
-
-      try {
-        const status = await getRun(runId, signal)
-        if (terminalStatuses.has(status.status)) {
-          await finish(id, run, status.status, status.output, status.error)
-          return
-        }
-        if (status.pending_controls) {
-          const controls = status.pending_controls.flatMap((value) => {
-            const control = controlFrom(String(value.kind), value)
-            return control ? [control] : []
-          })
-          update(id, run, (turn) => ({ ...turn, controls }))
-        }
-      } catch (error) {
-        if (signal.aborted) return
-        if (error instanceof ApiError && error.status === 401) {
-          await finish(id, run, 'failed', undefined, error.message)
-          return
-        }
-      }
-      if (++attempts > 6) {
-        run.reconnectable = true
-        update(id, run, (turn) => ({ ...turn, disconnected: true, error: 'Connection to the run was lost. Reconnect or stop the run.' }))
-        return
-      }
-      await delay(Math.min(500 * 2 ** (attempts - 1), 8000), signal).catch(() => undefined)
+      attempts += 1
     }
   }
 
   async function stop(id: string) {
     const run = active.current.get(id)
-    if (!run || run.stopRequested) return
+    if (!run || run.stopRequested || run.review) return
     run.stopRequested = true
     update(id, run, (turn) => ({ ...turn, stopping: true, error: undefined }))
     if (!run.id) return
@@ -240,6 +281,7 @@ export function useRunController() {
 
   async function send(id: string, text: string, model?: ModelSelection, mode?: ReasoningMode) {
     if (active.current.has(id)) return false
+    if (restore(id)) return false
     const prior = uncertain.current.get(id)
     const sameRequest = prior?.input === text && prior.model?.model === model?.model && prior.model?.provider === model?.provider && prior.mode === mode
     const run: ActiveRun = { key: sameRequest ? prior.key : createId(), stopRequested: false, controller: new AbortController() }
@@ -251,17 +293,24 @@ export function useRunController() {
       [id]: { key: run.key, text, output: '', tools: [], controls: [], running: true, stopping: false, accepted: false, startedAt: Date.now(), before },
     }))
     try {
+      let started: RunStatus
       for (let retry = 0; ; retry++) {
         try {
-          run.id = (await startRun(id, text, run.key, model, signal, mode)).run_id
+          started = await startRun(id, text, run.key, model, signal, mode)
           break
         } catch (error) {
           if (!(error instanceof ApiError) || !error.retryable || retry >= 2) throw error
           await delay(500 * 2 ** retry, signal)
         }
       }
+      run.id = started.run_id
+      trackRun(id, run.id)
       uncertain.current.delete(id)
       update(id, run, (turn) => ({ ...turn, accepted: true }))
+      if (started.status === 'unknown') {
+        void stream(id, run, run.id, true)
+        return true
+      }
       if (run.stopRequested) {
         run.stopRequested = false
         void stop(id)
@@ -273,10 +322,60 @@ export function useRunController() {
         const retryable = error instanceof ApiError && error.retryable
         if (retryable) uncertain.current.set(id, { key: run.key, input: text, model, mode })
         else uncertain.current.delete(id)
-        await finish(id, run, 'failed', undefined, errorMessage(error))
+        finish(id, run, 'failed', undefined, errorMessage(error))
         if (retryable) update(id, run, (turn) => ({ ...turn, admissionUncertain: true }))
       }
       return false
+    }
+  }
+
+  function restore(id: string) {
+    if (active.current.has(id)) return false
+    const runId = trackedRun(id)
+    if (!runId) return false
+    const run: ActiveRun = { key: createId(), id: runId, stopRequested: false, controller: new AbortController() }
+    active.current.set(id, run)
+    setTurns((current) => ({
+      ...current,
+      [id]: {
+        key: run.key, output: '', tools: [], controls: [], running: false, stopping: false, accepted: true,
+        checking: true, startedAt: Date.now(), before: new Set(),
+      },
+    }))
+    void stream(id, run, runId, true)
+    return true
+  }
+
+  async function markReviewed(id: string) {
+    const run = active.current.get(id)
+    const review = run?.review
+    if (!run?.id || !review?.identity || review.pending) return
+    const signal = run.controller.signal
+    review.pending = true
+    update(id, run, (turn) => ({ ...turn, review: { canResolve: true, pending: true } }))
+    try {
+      const receipt = await resolveUnknownRun(run.id, review.identity, signal)
+      if (signal.aborted) return
+      if (receipt.run_id !== run.id || receipt.outcome !== 'interrupted') throw new Error('Hermes did not confirm the review.')
+      finish(id, run, 'reviewed')
+    } catch (error) {
+      if (signal.aborted) return
+      if (error instanceof ApiError && error.status === 409) {
+        try {
+          const current = await getRun(run.id, signal)
+          if (signal.aborted) return
+          if (!observeStatus(id, run, current)) void stream(id, run, run.id)
+          if (run.review) update(id, run, (turn) => ({
+            ...turn, review: { canResolve: Boolean(run.review?.identity), error: 'Hermes rejected the review. Check the result again before confirming.' },
+          }))
+          return
+        } catch {
+          if (signal.aborted) return
+        }
+      }
+      update(id, run, (turn) => ({ ...turn, review: { canResolve: true, error: errorMessage(error) } }))
+    } finally {
+      review.pending = false
     }
   }
 
@@ -292,7 +391,7 @@ export function useRunController() {
 
   async function respond(id: string, control: RunControl, value: string) {
     const run = active.current.get(id)
-    if (!run?.id) return
+    if (!run?.id || run.review) return
     const { request_id, execution_generation } = control
     const identity = { request_id, execution_generation }
     try {
@@ -313,8 +412,9 @@ export function useRunController() {
     const run = active.current.get(id)
     if (!run?.id || !run.reconnectable) return
     run.reconnectable = false
-    update(id, run, (turn) => ({ ...turn, disconnected: false, error: undefined }))
-    void stream(id, run, run.id)
+    run.review = undefined
+    update(id, run, (turn) => ({ ...turn, checking: true, running: false, review: undefined, disconnected: false, error: undefined }))
+    void stream(id, run, run.id, true)
   }
 
   function retryAdmission(id: string) {
@@ -322,7 +422,7 @@ export function useRunController() {
     if (pending) void send(id, pending.input, pending.model, pending.mode)
   }
 
-  return { turns, openConversation, send, stop, respond, reconnect, retryAdmission }
+  return { turns, openConversation, send, stop, respond, reconnect, retryAdmission, restore, markReviewed }
 }
 
 export const RunsContext = createContext<ReturnType<typeof useRunController> | null>(null)

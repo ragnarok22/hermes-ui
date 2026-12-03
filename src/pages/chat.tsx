@@ -1,5 +1,5 @@
 import { Share } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useHref, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMocks } from '@/api/client'
 import { useMessages, useSession } from '@/api/sessions'
@@ -7,6 +7,7 @@ import { TopBar } from '@/components/app-layout'
 import { Composer } from '@/components/chat/composer'
 import { ChatMessage, RunControlCard } from '@/components/chat/message'
 import { ModelPicker } from '@/components/chat/model-picker'
+import { RunReviewNotice } from '@/components/chat/run-review-notice'
 import { CopyControl } from '@/components/copy-control'
 import { EmptyPage } from '@/components/page-content'
 import { RequestState } from '@/components/request-state'
@@ -116,8 +117,14 @@ function ChatThread({ session, estimatedCost }: { session: Session; estimatedCos
   const model = useSelectedModel(session.id)
   const turn = runs.turns[session.id]
   const busy = useMocks ? demoBusy : Boolean(turn?.running)
+  const blocked = !useMocks && Boolean(turn?.review || turn?.checking || turn?.disconnected)
   const send = useDemo((state) => state.send)
   const stop = useDemo((state) => state.stop)
+
+  const restore = useEffectEvent((id: string) => { runs.restore(id) })
+  useEffect(() => {
+    if (!useMocks) restore(session.id)
+  }, [session.id])
 
   const previous = useRef({ count: session.messages.length, busy })
   useEffect(() => {
@@ -136,7 +143,7 @@ function ChatThread({ session, estimatedCost }: { session: Session; estimatedCos
   if (!useMocks && turn?.accepted) {
     const user = messages.find((message) => message.role === 'user' && !turn.before.has(message.id) && message.text === turn.text)
     const assistant = messages.findLast((message) => message.role === 'assistant' && !turn.before.has(message.id) && message.text === turn.output)
-    if (!user) messages.push({ id: turn.key + '-user', role: 'user', text: turn.text, attachments: [] })
+    if (turn.text && !user) messages.push({ id: turn.key + '-user', role: 'user', text: turn.text, attachments: [] })
     const activity = turn.tools.length ? { tools: turn.tools, seconds: Math.round(turn.elapsed ?? 0) } : undefined
     if (assistant?.role === 'assistant' && activity) {
       messages[messages.indexOf(assistant)] = { ...assistant, activity }
@@ -158,9 +165,13 @@ function ChatThread({ session, estimatedCost }: { session: Session; estimatedCos
             <ChatMessage key={message.id} message={message} sessionId={session.id} canRegenerate={useMocks && !busy && index === messages.length - 1} />
           ))}
           {!useMocks && turn?.controls.map((control) => <RunControlCard key={control.key} control={control} onRespond={(value) => runs.respond(session.id, control, value)} />)}
+          {!useMocks && turn?.review && <RunReviewNotice review={turn.review}
+            onReview={() => void runs.markReviewed(session.id)} onCheck={() => runs.reconnect(session.id)} />}
+          {!useMocks && turn?.reviewed && <p role="status" className="text-sm text-muted-foreground">Run marked as reviewed.</p>}
+          {!useMocks && turn?.checking && <p role="status" className="text-sm text-muted-foreground">Checking run status…</p>}
           {turn?.error && <RequestState error={new Error(turn.error)} retry={turn.disconnected ? () => runs.reconnect(session.id)
             : turn.admissionUncertain ? () => runs.retryAdmission(session.id) : undefined} />}
-          {busy && !turn?.controls.length && (
+          {busy && !turn?.disconnected && !turn?.controls.length && (
             <p className="flex items-center gap-2.5 text-sm text-muted-foreground" role="status">
               <span className="size-2 rounded-full bg-foreground motion-safe:animate-pulse" />Hermes is working…
             </p>
@@ -169,7 +180,7 @@ function ChatThread({ session, estimatedCost }: { session: Session; estimatedCos
       </div>
       <div className="px-3 pb-[max(14px,env(safe-area-inset-bottom))] pt-1 sm:px-5">
         <div className="mx-auto max-w-[760px]">
-          <Composer draft={draft} setDraft={setDraft} busy={busy} stopping={turn?.stopping} onSend={submit}
+          <Composer draft={draft} setDraft={setDraft} busy={busy} blocked={blocked} stopping={turn?.stopping} onSend={submit}
             onStop={() => { if (useMocks) stop(session.id); else void runs.stop(session.id) }} />
           {useMocks && <p className="mt-2 text-center text-xs text-muted-foreground">Demo mode · simulated messages and actions</p>}
           {!useMocks && (session.messages.length > 0 || estimatedCost != null) && <ChatCost estimate={estimatedCost} />}
@@ -188,7 +199,7 @@ export function Conversation() {
 function LiveConversation({ id }: { id: string }) {
   const session = useSession(id)
   const messages = useMessages(id)
-  const error = (session.data ? undefined : session.error) ?? messages.error
+  const error = (session.data ? undefined : session.error) ?? (messages.data ? undefined : messages.error)
   if (session.isLoading || messages.isLoading || error) return <><TopBar /><div className="mx-auto w-full max-w-[760px] px-4">
     <RequestState loading={!error} error={error} retry={() => { void session.refetch(); void messages.refetch() }} />
   </div></>

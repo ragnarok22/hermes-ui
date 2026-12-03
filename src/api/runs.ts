@@ -5,9 +5,16 @@ import type { ModelSelection } from './models'
 export type RunStatus = {
   run_id: string
   status: string
+  admission_id?: string
+  execution_generation?: number
   output?: string
   error?: string
   pending_controls?: Record<string, unknown>[]
+}
+
+export type UnknownRunIdentity = {
+  admission_id: string
+  execution_generation: number
 }
 
 export type ControlIdentity = {
@@ -33,7 +40,23 @@ export function runEventsPath(runId: string) {
 }
 
 export function getRun(runId: string, signal?: AbortSignal) {
-  return request<RunStatus>(runPath(runId), { signal })
+  const timeout = AbortSignal.timeout(8_000)
+  return request<RunStatus>(runPath(runId), { signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+}
+
+export function unknownRunIdentity(run: RunStatus): UnknownRunIdentity | undefined {
+  const { admission_id, execution_generation } = run
+  if (run.status === 'unknown' && typeof admission_id === 'string' && admission_id &&
+    typeof execution_generation === 'number' && Number.isSafeInteger(execution_generation) && execution_generation >= 0) {
+    return { admission_id, execution_generation }
+  }
+}
+
+export function resolveUnknownRun(runId: string, identity: UnknownRunIdentity, signal: AbortSignal) {
+  return request<{ run_id: string; outcome: string }>(`${runPath(runId)}/resolve-unknown`, {
+    ...json('POST', { admission_id: identity.admission_id, execution_generation: identity.execution_generation }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  })
 }
 
 export function stopRun(runId: string) {
