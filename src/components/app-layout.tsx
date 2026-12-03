@@ -350,32 +350,30 @@ function ChatSearch({ onSelect }: { onSelect: () => void }) {
             </Link>
           </li>
         ))}
-        {(loading || requestError || empty || searching || canLoadMore) && (
-          <li>
-            <RequestState
-              loading={loading}
-              error={requestError}
-              retry={() =>
-                head.error ? void head.refetch() : void fetchNextPage({ cancelRefetch: false })
-              }
-              empty={empty ? 'No chats found.' : undefined}
-            />
-            {searching && (
-              <p role="status" className="px-2.5 py-2 text-sm text-muted-foreground">
-                Searching older chats…
-              </p>
-            )}
-            {canLoadMore && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void fetchNextPage({ cancelRefetch: false })}
-              >
-                Load older chats
-              </Button>
-            )}
-          </li>
-        )}
+        <li className="empty:hidden">
+          <RequestState
+            loading={loading}
+            error={requestError}
+            retry={() =>
+              head.error ? void head.refetch() : void fetchNextPage({ cancelRefetch: false })
+            }
+            empty={empty ? 'No chats found.' : undefined}
+          />
+          {searching && (
+            <p role="status" className="px-2.5 py-2 text-sm text-muted-foreground">
+              Searching older chats…
+            </p>
+          )}
+          {canLoadMore && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void fetchNextPage({ cancelRefetch: false })}
+            >
+              Load older chats
+            </Button>
+          )}
+        </li>
       </ul>
     </>
   )

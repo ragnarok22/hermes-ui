@@ -112,6 +112,7 @@ function updateSessionList(query: QueryClient, session: HermesSession, insert = 
   }
 
   query.setQueryData<SessionPage>(sessionKeys.list, (page) => page && updatePage(page, insert))
+  if (insert) return
   query.setQueryData<InfiniteData<SessionPage, number>>(
     olderSessionsKey,
     (cached) => cached && { ...cached, pages: cached.pages.map((page) => updatePage(page)) },
@@ -156,8 +157,18 @@ export async function refreshSessionAfterRun(query: QueryClient, id: string) {
   await query.cancelQueries(detail)
   await query.invalidateQueries({ ...detail, refetchType: 'none' })
   const session = await query.fetchQuery(options).catch(() => undefined)
-  if (session) updateSessionList(query, session)
-  // A run can move an older chat to the top. The head supplies actual activity and preview.
+  if (session) {
+    updateSessionList(query, session)
+    const head = query.getQueryData<SessionPage>(sessionKeys.list)
+    if (
+      session.last_active != null &&
+      session.preview !== undefined &&
+      head?.data.some((row) => row.id === session.id)
+    ) {
+      return
+    }
+  }
+  // If detail omits list fields or the chat wasn't in the head, check the authoritative first page.
   await refreshSessionHead(query)
 }
 
