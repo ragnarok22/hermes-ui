@@ -1,4 +1,4 @@
-import { CircleAlert, Lock, RefreshCw } from 'lucide-react'
+import { CircleAlert, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMemory, type MemoryStore } from '@/api/memory'
@@ -118,12 +118,6 @@ export function MemoryPage() {
       className="max-w-[820px]"
       title="Memory"
       description="What Hermes remembers between conversations."
-      action={
-        <span className="flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] text-muted-foreground">
-          <Lock size={14} strokeWidth={1.8} aria-hidden="true" />
-          Read-only
-        </span>
-      }
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
