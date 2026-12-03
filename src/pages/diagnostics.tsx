@@ -1,4 +1,4 @@
-import { ArrowUpCircle, ArrowUpRight, RefreshCw } from 'lucide-react'
+import { ArrowUp, ArrowUpRight, RefreshCw } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link, useLocation, useOutletContext } from 'react-router-dom'
 import { isRecord } from '@/api/client'
@@ -169,37 +169,37 @@ function VersionDetails({
   else if (checking) label = 'Checking…'
 
   return (
-    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+    <li className="flex items-start justify-between gap-3 px-4 py-4">
       <div className="min-w-0">
         <h3 className="text-sm font-medium">{name}</h3>
-        <p className="text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+        <p className="mt-0.5 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           {installed ? `Installed: ${installed}` : 'Version not reported'}
         </p>
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span role="status">
+            <StatusLabel label={label} tone={update ? 'warning' : 'neutral'} />
+          </span>
+          {update && (
+            <a
+              href={update.url}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`View ${name} release notes for ${update.version}`}
+              className="inline-flex items-center gap-1 rounded-sm font-medium underline underline-offset-2 hover:text-foreground"
+            >
+              Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
+            </a>
+          )}
+        </div>
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span role="status">
-          <StatusLabel label={label} tone={update ? 'warning' : 'neutral'} />
-        </span>
-        {update && (
-          <a
-            href={update.url}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={`View ${name} release notes for ${update.version}`}
-            className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline underline-offset-2"
-          >
-            Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
-          </a>
-        )}
-        {updateDraft && (
-          <Button asChild variant="outline" size="sm" className="rounded-full">
-            <Link to="/" state={{ draft: updateDraft }}>
-              <ArrowUpCircle aria-hidden="true" />
-              Update Hermes UI
-            </Link>
-          </Button>
-        )}
-      </div>
+      {updateDraft && (
+        <Button asChild size="lg" className="rounded-full px-3">
+          <Link to="/" state={{ draft: updateDraft }} aria-label="Update Hermes UI">
+            <ArrowUp aria-hidden="true" />
+            Update
+          </Link>
+        </Button>
+      )}
     </li>
   )
 }
