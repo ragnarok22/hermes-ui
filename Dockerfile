@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY index.html tsconfig*.json vite.config.ts ./
+COPY server/security-headers.json ./server/
 COPY public/ ./public/
 COPY src/ ./src/
 ARG VITE_USE_MOCKS=false
@@ -13,7 +14,7 @@ RUN npm run build
 FROM node:24-alpine AS runtime
 
 WORKDIR /app
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 HERMES_UI_ENV_FILE=/config/.env
+ENV NODE_ENV=production HOST=127.0.0.1 PORT=8080 HERMES_UI_ENV_FILE=/config/.env
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && mkdir /config && chown node:node /config
 COPY server/ ./server/

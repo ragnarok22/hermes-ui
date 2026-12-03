@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node server/index.mjs --dev",
     "build": "tsc -b && vite build",
+    "test": "node --test",
     "lint": "oxlint",
     "preview": "vite preview",
     "start": "node server/index.mjs"

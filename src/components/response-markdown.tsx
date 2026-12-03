@@ -3,8 +3,20 @@ import { Link } from 'react-router-dom'
 import remarkGfm from 'remark-gfm'
 import { CodeBlock } from './code-block'
 
+function isExternalWebLink(href: string) {
+  try {
+    const url = new URL(href, window.location.href)
+    return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin !== window.location.origin
+  } catch {
+    return false
+  }
+}
+
 const components: Components = {
   a({ href, children }) {
+    if (href && isExternalWebLink(href)) {
+      return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+    }
     if (href?.startsWith('/') && !href.startsWith('//')) return <Link to={href}>{children}</Link>
     return <a href={href}>{children}</a>
   },

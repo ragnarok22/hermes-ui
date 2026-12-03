@@ -63,10 +63,14 @@ docker run -it --name hermes-ui --network host -e HOST=127.0.0.1 \
   -v hermes-ui-config:/config hermes-ui
 ```
 
-If the gateway already has a private address reachable from the container, publish the UI on host loopback and enter that private API URL at setup. In this mode `127.0.0.1` inside the container refers to the container itself. Use the Node.js setup if Docker cannot reach your loopback-only gateway. See [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/).
+If the gateway has a private address reachable from the container, use a dedicated bridge network and publish the UI on host loopback. Use Docker Engine 28 or later for loopback port publishing. Add the bridge gateway's exact IP to `TRUSTED_PROXY_IPS` so the UI accepts the host's forwarded connection. Enter the gateway address as seen from the container during setup. See [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/).
 
 ```sh
-docker run -it --name hermes-ui -p 127.0.0.1:8080:8080 \
+docker network create hermes-ui-private
+bridge_gateway=$(docker network inspect -f '{{ (index .IPAM.Config 0).Gateway }}' hermes-ui-private)
+docker run -it --name hermes-ui --network hermes-ui-private \
+  -e HOST=0.0.0.0 -e "TRUSTED_PROXY_IPS=${bridge_gateway:?Missing Docker bridge gateway IP}" \
+  -p 127.0.0.1:8080:8080 \
   -v hermes-ui-config:/config hermes-ui
 ```
 
@@ -123,7 +127,9 @@ Set `HERMES_DASHBOARD_URL=http://127.0.0.1:9119` and `HERMES_DASHBOARD_TOKEN` as
 
 For access from an authorized phone, keep the UI on loopback and run `tailscale serve --bg http://127.0.0.1:8080` on the UI host. Limit access in your tailnet policy, leave Funnel off for the UI, and set `PUBLIC_ORIGIN` to the HTTPS URL assigned by Serve.
 
-An authenticated reverse proxy can also serve the UI at the root of a private HTTPS site. Forward the original Host header and disable response buffering so chat replies stream as they arrive. Set `PUBLIC_ORIGIN` to match the browser URL. The proxy supplies authentication. `PUBLIC_ORIGIN` only configures the UI server's origin check.
+An authenticated reverse proxy can also serve the UI at the root of a private HTTPS site. Forward the original Host header and disable response buffering so chat replies stream as they arrive. Set `PUBLIC_ORIGIN` to match the browser URL. Keep direct access to the UI port restricted to the proxy.
+
+Hermes UI accepts loopback connections by default. If the proxy connects from another address, set `TRUSTED_PROXY_IPS` to its exact socket peer IP. Use comma-separated IPv4 or IPv6 literals for multiple proxies. This grants those peers access to the UI and its API. The proxy supplies user authentication. Hermes UI takes the peer address from the TCP socket and ignores forwarding headers for access decisions. `PUBLIC_ORIGIN` validates the browser origin separately.
 
 - **Android** — Open the HTTPS URL in Chrome and choose **Install app**, or **Add to Home screen → Install**. [PWA installation guide](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)
 - **iPhone** — Open the HTTPS URL in Safari and choose **Share → Add to Home Screen**. Enable **Open as Web App** if shown. [Apple's Safari guide](https://support.apple.com/guide/iphone/iphea86e5236/ios)
@@ -134,11 +140,11 @@ After the first online visit, the cached interface can reopen offline. Live chat
 
 Set `VITE_USE_MOCKS=true` in the UI's `.env` and run `npm run dev`. Open `/c/staging-deploy` for a sample chat with tool activity and an approval. To run the demo as a production build, keep the flag set for both `npm run build` and `npm start`. Rebuild after changing the flag.
 
-For a Docker demo, use a separate image and container.
+For a Docker demo on Linux, use a separate image and a loopback listener with host networking.
 
 ```sh
 docker build --build-arg VITE_USE_MOCKS=true -t hermes-ui-demo .
-docker run --rm -e VITE_USE_MOCKS=true -p 127.0.0.1:8081:8080 hermes-ui-demo
+docker run --rm --network host -e PORT=8081 -e VITE_USE_MOCKS=true hermes-ui-demo
 ```
 
 Open [http://127.0.0.1:8081/c/staging-deploy](http://127.0.0.1:8081/c/staging-deploy). Demo data lives in [`src/mockup-data.ts`](src/mockup-data.ts), and changes are saved in the current browser.

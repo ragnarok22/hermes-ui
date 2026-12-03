@@ -3,6 +3,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { loadEnvFile } from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
+import { normalizeAddress } from './request-security.mjs'
 
 export const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
 
@@ -53,6 +54,15 @@ export function configure() {
   const port = Number(process.env.PORT ?? 8080)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.')
   const publicOrigin = process.env.PUBLIC_ORIGIN ? new URL(process.env.PUBLIC_ORIGIN).origin : undefined
+  const trustedProxyIps = new Set()
+  for (const entry of (process.env.TRUSTED_PROXY_IPS ?? '').split(',')) {
+    if (!entry.trim()) continue
+    const ip = normalizeAddress(entry.trim())
+    if (!ip || ip === '0.0.0.0' || ip === '::') {
+      throw new Error('TRUSTED_PROXY_IPS must contain comma-separated IP addresses of specific peers.')
+    }
+    trustedProxyIps.add(ip)
+  }
   const dashboardUrl = parseUrl(process.env.HERMES_DASHBOARD_URL)
   const dashboardToken = process.env.HERMES_DASHBOARD_TOKEN
   const memoryToken = process.env.HERMES_MEMORY_READ_TOKEN
@@ -71,5 +81,5 @@ export function configure() {
       throw new Error('Memory requires a loopback Dashboard URL and a loopback HOST for Hermes UI.')
     }
   }
-  return { url, key, envFile, mockMode, port, publicOrigin, dashboard, host }
+  return { url, key, envFile, mockMode, port, publicOrigin, trustedProxyIps, dashboard, host }
 }

@@ -3,13 +3,16 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import securityHeaders from './server/security-headers.json' with { type: 'json' }
 
 export default defineConfig(({ mode }) => {
   const proxy = { target: `http://127.0.0.1:${loadEnv(mode, process.cwd(), 'PORT').PORT || 8080}`, changeOrigin: false }
   return {
     server: {
+      headers: securityHeaders,
       proxy: { '/hermes': proxy, '/ui-api': proxy },
     },
+    preview: { headers: securityHeaders },
     plugins: [
       react(),
       tailwindcss(),

@@ -1,15 +1,16 @@
 import { randomBytes } from 'node:crypto'
 import { extname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { configure, loopback } from './config.mjs'
+import { isAllowedConnection, secureResponse } from './request-security.mjs'
 import { isConfigured, setupRoutes } from './setup.mjs'
 
 const requestHeaders = ['Accept', 'Content-Type', 'Idempotency-Key', 'Last-Event-ID', 'X-Hermes-Session-Id', 'X-Hermes-Session-Key']
 
-function isLocalRequest(request, publicOrigin) {
+function hasAllowedOrigin(request, publicOrigin) {
   const url = new URL(request.url)
   const origin = request.headers.get('Origin')
   const site = request.headers.get('Sec-Fetch-Site')
@@ -93,10 +94,15 @@ function dashboardRoutes(app, config) {
   app.all('/hermes/dashboard/*', (c) => c.notFound())
 }
 
-function createApp(config, setupToken) {
+export function createApp(config, setupToken) {
   const app = new Hono()
+  app.use('*', secureResponse)
+  app.use('*', (c, next) => {
+    if (!isAllowedConnection(c, config.trustedProxyIps)) return c.json({ error: 'Connection is not allowed.' }, 403)
+    return next()
+  })
   const sameOrigin = (c, next) => {
-    if (!isLocalRequest(c.req.raw, config.publicOrigin)) return c.json({ error: 'Origin is not allowed.' }, 403)
+    if (!hasAllowedOrigin(c.req.raw, config.publicOrigin)) return c.json({ error: 'Origin is not allowed.' }, 403)
     return next()
   }
   app.use('/ui-api/*', sameOrigin)
@@ -135,7 +141,7 @@ function createApp(config, setupToken) {
   return app
 }
 
-try {
+async function start() {
   const config = configure()
   const setupToken = !config.mockMode && !isConfigured(config) ? Buffer.from(randomBytes(32).toString('base64url')) : undefined
   let frontendUrl = config.publicOrigin
@@ -154,7 +160,13 @@ try {
       console.log(`Open the private first-run setup link: ${setupUrl.href}`)
     }
   })
-} catch (error) {
-  console.error(error instanceof Error ? error.message : 'Hermes UI could not start.')
-  process.exitCode = 1
+}
+
+if (import.meta.main ?? (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)) {
+  try {
+    await start()
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : 'Hermes UI could not start.')
+    process.exitCode = 1
+  }
 }
