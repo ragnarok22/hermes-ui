@@ -154,6 +154,7 @@ export function useRunController() {
       error: error ?? (status === 'failed' ? 'Hermes could not complete the response.' : status === 'interrupted' ? 'The run was interrupted.' : undefined),
     }))
     if (active.current.get(id) === run) active.current.delete(id)
+    void query.invalidateQueries({ queryKey: sessionKeys.detail(id) })
     void query.invalidateQueries({ queryKey: sessionKeys.messages(id) })
     void query.invalidateQueries({ queryKey: sessionKeys.list })
     void query.invalidateQueries({ queryKey: jobsKey })

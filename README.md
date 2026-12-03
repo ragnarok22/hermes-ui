@@ -9,9 +9,9 @@ A self-hosted web interface for [Hermes Agent](https://hermes-agent.nousresearch
 
 ## What works
 
-- **Chat** streams replies and tool activity, with model selection and controls for approvals, clarifications, and stopping a run.
+- **Chat** streams replies and tool activity, shows model rates and conversation cost estimates from Hermes, and supports approvals, clarifications, and stopping a run.
 - **Memory** shows the active profile's `USER.md` and `MEMORY.md` through an optional [read-only Dashboard plugin](INSTALLATION.md#optional-read-only-memory).
-- **Skills** lists installed skills. Connecting a private Hermes Dashboard adds catalog search, installation, and enablement controls.
+- **Skills** lists installed skills. The read-only Tools tab shows the Hermes API server's toolsets and their availability. Connecting a private Hermes Dashboard adds catalog search, installation, and enablement controls.
 - **Scheduled tasks** can be listed, paused, resumed, and run on demand. New schedules are sent to Hermes as chat requests.
 - **Demo mode** works with sample data and includes filename-only attachments. File uploads are pending.
 

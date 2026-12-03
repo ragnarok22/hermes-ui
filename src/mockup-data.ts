@@ -1,4 +1,5 @@
 import { jobPlaceholder, suggestions as chatSuggestions, type ReasoningMode } from '@/lib/chat-copy'
+import type { HermesToolset } from '@/api/toolsets'
 
 // Fixtures and simulated outcomes for the UI while the Hermes backend is disconnected.
 export type ToolCall = {
@@ -137,6 +138,12 @@ const skills: Skill[] = [
   { id: 'notion', name: 'Notion', source: 'Community', description: 'Read and update Notion pages and databases.', installed: false, enabled: false },
 ]
 
+const toolsets: HermesToolset[] = [
+  { name: 'terminal', label: 'Terminal', description: 'Run shell commands and inspect their output.', enabled: true, configured: true, tools: ['terminal'] },
+  { name: 'file', label: 'Files', description: 'Read, search, and edit files.', enabled: true, configured: true, tools: ['read_file', 'search_files', 'write_file', 'patch'] },
+  { name: 'web', label: 'Web', description: 'Search the web and retrieve page content.', enabled: true, configured: false, tools: ['web_search', 'web_extract'] },
+]
+
 const jobs: Job[] = [
   { id: 'mail', name: 'Daily email summary', schedule: 'Daily · 08:00', cron: '0 8 * * *', next: 'Tomorrow at 08:00', last: 'Succeeded · today at 08:00', status: 'success', enabled: true },
   { id: 'backup', name: 'Back up /srv to S3', schedule: 'Every Sunday · 03:00', cron: '0 3 * * 0', next: 'Sunday at 03:00', last: 'Succeeded · last Sunday', status: 'success', enabled: true },
@@ -173,6 +180,7 @@ export const mockupData = {
   sessions,
   suggestions,
   skills,
+  toolsets,
   jobs,
   memory,
   jobPlaceholder,
