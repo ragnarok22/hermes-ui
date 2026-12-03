@@ -36,6 +36,7 @@ import { forgetRun, trackedRun, trackRun } from '@/lib/tracked-runs'
 
 const validChoices = new Set<ApprovalChoice>(['once', 'session', 'always', 'deny'])
 const terminalStatuses = new Set(['completed', 'failed', 'interrupted', 'cancelled'])
+const openingTitlePollDelays = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]
 
 export type RunControl = ControlIdentity & { key: string } & (
     | { kind: 'approval'; command: string; choices: ApprovalChoice[]; toolId?: string }
@@ -452,7 +453,7 @@ export function useRunController() {
       trackRun(id, run.id)
       uncertain.current.delete(id)
       update(id, run, (turn) => ({ ...turn, accepted: true }))
-      if (run.openingTurn) void watchOpeningTitle(id, run)
+      if (run.openingTurn) void watchOpeningTitle(id, run).catch(() => undefined)
       if (started.status === 'unknown') {
         void stream(id, run, run.id, true)
         return true
@@ -475,13 +476,17 @@ export function useRunController() {
     }
   }
 
-  async function watchOpeningTitle(id: string, run: ActiveRun) {
+  async function watchOpeningTitle(id: string, run: ActiveRun, attempt = 0): Promise<void> {
     const signal = run.controller.signal
-    for (const wait of [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]) {
-      await delay(wait, signal).catch(() => undefined)
-      if (signal.aborted || active.current.get(id) !== run) return
-      await refreshSessionTitle(query, id)
-    }
+    const wait = openingTitlePollDelays[attempt]
+    if (wait === undefined || signal.aborted || active.current.get(id) !== run) return
+
+    await delay(wait, signal).catch(() => undefined)
+    if (signal.aborted || active.current.get(id) !== run) return
+    await refreshSessionTitle(query, id)
+
+    // Measure the next delay from the end of this refresh to keep the polls sequential.
+    return watchOpeningTitle(id, run, attempt + 1)
   }
 
   function restore(id: string) {
