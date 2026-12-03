@@ -1,9 +1,11 @@
 import { randomBytes } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
+import { isConversationPath, renderPageMetadata } from '../shared/page-metadata.ts'
 import { configure, loopback } from './config.mjs'
 import { isAllowedConnection, secureResponse } from './request-security.mjs'
 import { isConfigured, setupRoutes } from './setup.mjs'
@@ -177,9 +179,26 @@ export function createApp(config, setupToken) {
   })
 
   const root = fileURLToPath(new URL('../dist/', import.meta.url))
+  const indexFile = new URL('../dist/index.html', import.meta.url)
   const fallback = serveStatic({ root, path: 'index.html' })
   app.get(
     '*',
+    async (c, next) => {
+      const path = c.req.path
+      if (path !== '/' && path !== '/index.html' && !isConversationPath(path)) {
+        return next()
+      }
+      const html = await readFile(indexFile, 'utf8').catch((error) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+      if (html === undefined) return c.notFound()
+      const { pathname, origin } = new URL(c.req.url)
+      return c.html(
+        renderPageMetadata(html, { pathname, origin: config.publicOrigin ?? origin }),
+        200,
+        { 'Cache-Control': 'no-cache' },
+      )
+    },
     serveStatic({
       root,
       onFound: (_path, c) => {

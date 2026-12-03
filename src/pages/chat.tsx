@@ -26,6 +26,7 @@ import { isMeteredModel } from '@/lib/model-billing'
 import type { Message, Prompt, Session } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
 import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
+import { conversationPageTitle, homePageTitle } from '../../shared/page-metadata.ts'
 
 export function NewChat() {
   const location = useLocation()
@@ -392,23 +393,31 @@ function ChatThread({
 }
 
 export function Conversation() {
-  const { id } = useParams()
+  const { id = '' } = useParams()
+  return useMocks ? <DemoConversation id={id} /> : <LiveConversation id={id} />
+}
+
+function useConversationTitle(title?: string | null) {
+  useEffect(() => {
+    document.title = conversationPageTitle(title)
+    return () => {
+      document.title = homePageTitle
+    }
+  }, [title])
+}
+
+function DemoConversation({ id }: { id: string }) {
   const session = useDemo((state) => state.sessions.find((entry) => entry.id === id))
-  return useMocks ? (
-    session ? (
-      <ChatThread key={session.id} session={session} />
-    ) : (
-      <EmptyPage title="Chat not found" />
-    )
-  ) : (
-    <LiveConversation id={id ?? ''} />
-  )
+  useConversationTitle(session?.title)
+  if (!session) return <EmptyPage title="Chat not found" />
+  return <ChatThread key={session.id} session={session} />
 }
 
 const emptyMessages: Message[] = []
 
 function LiveConversation({ id }: { id: string }) {
   const session = useSession(id)
+  useConversationTitle(session.data?.title)
   const messages = useMessages(id)
   const { data: catalog } = useModels()
   const selection = useSelectedModel(id)

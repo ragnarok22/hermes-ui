@@ -7,8 +7,10 @@ import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import packageInfo from './package.json' with { type: 'json' }
 import securityHeaders from './server/security-headers.json' with { type: 'json' }
+import { renderPageMetadata } from './shared/page-metadata.ts'
 
 export default defineConfig(({ mode }) => {
+  let base = '/'
   const shellAssets = new Set<string>()
   const proxy = {
     target: `http://127.0.0.1:${loadEnv(mode, process.cwd(), 'PORT').PORT || 8080}`,
@@ -28,6 +30,23 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'vite-plugin-page-metadata',
+        configResolved(config) {
+          base = config.base
+        },
+        transformIndexHtml(html, context) {
+          const address =
+            context.server?.config.server.origin ??
+            context.server?.resolvedUrls?.local[0] ??
+            context.server?.resolvedUrls?.network[0]
+          return renderPageMetadata(html, {
+            base,
+            origin: address ? new URL(address).origin : undefined,
+            pathname: (context.originalUrl ?? context.path).split(/[?#]/, 1)[0],
+          })
+        },
+      },
       {
         name: 'vite-plugin-precache-app-shell',
         apply: 'build',
