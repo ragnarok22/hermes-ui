@@ -1,0 +1,40 @@
+name: Bug report
+description: Report something that is not working in Hermes UI.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search [existing issues](https://github.com/ragnarok22/hermes-ui/issues) before filing a report.
+        Report suspected vulnerabilities privately using the [security policy](https://github.com/ragnarok22/hermes-ui/security/policy).
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened?
+      description: Describe what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps that show the problem. Mention if it only happens intermittently.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Look for the Hermes UI and Hermes Agent versions in Server diagnostics.
+      placeholder: |
+        Hermes UI version or commit:
+        Hermes Agent version (for live use):
+        Install method (Docker or Node.js) and mode (live or demo):
+        Browser and operating system:
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs or screenshots
+      description: Redact API keys, tokens, private setup links, and any personal or chat data before sharing.
