@@ -6,6 +6,7 @@
 [![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)](https://react.dev/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed?logo=docker&logoColor=white)](INSTALLATION.md#docker)
 [![PWA](https://img.shields.io/badge/PWA-installable-5a0fc8)](INSTALLATION.md#install-on-a-phone)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
 A self-hosted web interface for [Hermes Agent](https://hermes-agent.nousresearch.com/). Chat with your agent, revisit conversations, browse skills, and manage scheduled jobs from a browser.
 

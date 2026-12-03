@@ -17,6 +17,7 @@
   "bugs": {
     "url": "https://github.com/ragnarok22/hermes-ui/issues"
   },
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"
