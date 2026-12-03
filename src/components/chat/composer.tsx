@@ -17,9 +17,11 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { saveAttachmentPreviews } from '@/lib/attachment-previews'
 import {
   attachmentAccept,
   attachmentError,
+  attachmentKind,
   attachToPrompt,
   type DraftAttachment,
   type RunPrompt,
@@ -27,9 +29,9 @@ import {
 import { createId } from '@/lib/id'
 import { cn } from '@/lib/utils'
 import { isReasoningMode, reasoningLabels } from '@/lib/chat-copy'
-import type { Attachment } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
 import { AttachmentIcon } from './attachment-icon'
+import { AttachmentPreview } from './attachment-preview'
 import { ChatCost } from './chat-cost'
 import { useDictation } from './dictation'
 
@@ -57,8 +59,13 @@ function useDraftAttachments() {
     const errors: string[] = []
     for (const file of files) {
       const error = !useMocks && attachmentError(file, selected)
-      if (error) errors.push(`${file.name}: ${error}`)
-      else selected.push({ id: createId(), name: file.name, file })
+      if (error) {
+        errors.push(`${file.name}: ${error}`)
+        continue
+      }
+      const id = createId()
+      const previewId = attachmentKind(file.name) === 'image' ? id : undefined
+      selected.push({ id, name: file.name, file, previewId })
     }
     setAttachments(selected)
     const remaining = errors.length - 1
@@ -83,7 +90,7 @@ function DraftAttachmentList({
   disabled,
   onRemove,
 }: {
-  attachments: Attachment[]
+  attachments: DraftAttachment[]
   error: string
   disabled: boolean
   onRemove: (id: string) => void
@@ -91,23 +98,35 @@ function DraftAttachmentList({
   return (
     <>
       {attachments.length > 0 && (
-        <ul aria-label="Attachments" className="flex flex-wrap gap-2 px-0.5 pt-0.5">
-          {attachments.map(({ id, name }) => (
-            <li
-              key={id}
-              className="flex max-w-full items-center gap-1.5 rounded-lg bg-muted pl-2 text-sm"
-            >
-              <AttachmentIcon name={name} />
-              <span className="truncate" title={name}>
-                {name}
-              </span>
+        <ul
+          aria-label="Attachments"
+          className="flex min-w-0 gap-2.5 overflow-x-auto px-0.5 pb-2 pt-1"
+        >
+          {attachments.map((attachment) => (
+            <li key={attachment.id} className="relative size-24 shrink-0 sm:size-28">
+              <AttachmentPreview
+                attachment={attachment}
+                file={attachment.file}
+                className="size-full"
+              >
+                <div className="flex size-full flex-col bg-background/70">
+                  <div className="grid flex-1 place-items-center">
+                    <AttachmentIcon
+                      name={attachment.name}
+                      className="size-6 text-muted-foreground"
+                    />
+                  </div>
+                  <span className="truncate px-2 pb-2 text-xs font-medium">{attachment.name}</span>
+                </div>
+              </AttachmentPreview>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="icon-xs"
+                className="absolute right-1.5 top-1.5 rounded-full bg-background/95 text-foreground shadow-sm"
                 disabled={disabled}
-                aria-label={'Remove ' + name}
-                onClick={() => onRemove(id)}
+                aria-label={'Remove ' + attachment.name}
+                onClick={() => onRemove(attachment.id)}
               >
                 <X />
               </Button>
@@ -170,10 +189,11 @@ export function Composer({
       const prompt: RunPrompt = {
         text: draft.trim(),
         mode: reasoning ? mode : undefined,
-        attachments: attachments.map(({ id, name }) => ({ id, name })),
+        attachments: attachments.map(({ id, name, previewId }) => ({ id, name, previewId })),
       }
       if (!useMocks && attachments.length > 0)
         prompt.input = await attachToPrompt(prompt.text, attachments)
+      await saveAttachmentPreviews(attachments)
       if (!(await onSend(prompt))) return
       setDraft((current) => (current === draft ? '' : current))
       setAttachments([])

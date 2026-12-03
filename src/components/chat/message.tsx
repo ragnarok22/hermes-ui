@@ -11,7 +11,7 @@ import { ResponseMarkdown } from '@/components/response-markdown'
 import { Button } from '@/components/ui/button'
 import { mockupData, type Message, type ToolCall } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
-import { AttachmentIcon } from './attachment-icon'
+import { SentAttachments } from './attachment-preview'
 
 const toolIcons = { terminal: Terminal, file: FileText, web: Globe }
 
@@ -174,22 +174,14 @@ export const ChatMessage = memo(function ChatMessage({
   const regenerate = useDemo((state) => state.regenerate)
   if (message.role === 'user') {
     return (
-      <article aria-label="Your message" className="flex justify-end">
-        <div className="flex max-w-[88%] flex-col gap-2 whitespace-pre-wrap rounded-[20px] bg-muted px-4 py-2.5 leading-normal [overflow-wrap:anywhere] sm:max-w-[76%]">
-          {message.attachments.length > 0 && (
-            <ul aria-label="Attachments" className="flex flex-wrap gap-2">
-              {message.attachments.map((attachment) => (
-                <li
-                  key={attachment.id}
-                  className="flex min-w-0 items-center gap-1.5 rounded-lg border bg-background px-2 py-1 text-sm"
-                >
-                  <AttachmentIcon name={attachment.name} />
-                  <span>{attachment.name}</span>
-                </li>
-              ))}
-            </ul>
+      <article aria-label="Your message" className="flex min-w-0 flex-col items-end">
+        <div className="flex max-w-[88%] flex-col items-end gap-2.5 sm:max-w-[76%]">
+          <SentAttachments attachments={message.attachments} />
+          {message.text && (
+            <p className="max-w-full whitespace-pre-wrap rounded-[20px] bg-muted px-4 py-2.5 leading-normal [overflow-wrap:anywhere]">
+              {message.text}
+            </p>
           )}
-          {message.text && <p>{message.text}</p>}
         </div>
       </article>
     )

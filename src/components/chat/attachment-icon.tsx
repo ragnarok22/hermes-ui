@@ -1,5 +1,6 @@
 import { File, FileCode, FileJson, FileSpreadsheet, FileText, Image } from 'lucide-react'
 import { attachmentKind } from '@/lib/chat-attachments'
+import { cn } from '@/lib/utils'
 
 const icons = {
   image: Image,
@@ -10,7 +11,7 @@ const icons = {
   file: File,
 }
 
-export function AttachmentIcon({ name }: { name: string }) {
+export function AttachmentIcon({ name, className }: { name: string; className?: string }) {
   const Icon = icons[attachmentKind(name)]
-  return <Icon aria-hidden="true" size={14} className="shrink-0" />
+  return <Icon aria-hidden="true" className={cn('size-3.5 shrink-0', className)} />
 }

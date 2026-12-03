@@ -103,11 +103,31 @@ async function attachmentParts({ file, name }: DraftAttachment): Promise<(TextPa
 }
 
 export async function attachToPrompt(text: string, files: DraftAttachment[]): Promise<RunInput> {
-  const filenames = JSON.stringify(files.map(({ name }) => name))
+  const filenames = JSON.stringify(
+    files.map(({ name, previewId }) => (previewId ? { name, previewId } : name)),
+  )
   const heading = `${attachmentHeading}${filenames}]`
   const attachments = await Promise.all(files.map(attachmentParts))
   const intro: TextPart = { type: 'text', text: text ? `${text}\n\n${heading}` : heading }
   return [{ role: 'user', content: [intro, ...attachments.flat()] }]
+}
+
+function attachmentFromHistory(value: unknown, index: number): Attachment | undefined {
+  const id = String(index)
+  if (typeof value === 'string' && value.length > 0) return { id, name: value }
+  if (
+    value &&
+    typeof value === 'object' &&
+    'name' in value &&
+    typeof value.name === 'string' &&
+    value.name.length > 0 &&
+    'previewId' in value &&
+    typeof value.previewId === 'string' &&
+    /^[a-z0-9-]{1,64}$/.test(value.previewId) &&
+    attachmentKind(value.name) === 'image'
+  ) {
+    return { id, name: value.name, previewId: value.previewId }
+  }
 }
 
 export function readAttachmentHistory(content: string): Pick<Prompt, 'text' | 'attachments'> {
@@ -115,17 +135,11 @@ export function readAttachmentHistory(content: string): Pick<Prompt, 'text' | 'a
   const header = attachmentHeader.exec(content)
   if (header) {
     try {
-      const names: unknown = JSON.parse(header[1])
-      if (
-        Array.isArray(names) &&
-        names.length > 0 &&
-        names.length <= maxAttachments &&
-        names.every((name) => typeof name === 'string' && name.length > 0)
-      ) {
-        return {
-          text: content.slice(0, header.index),
-          attachments: names.map((name: string, index) => ({ id: String(index), name })),
-        }
+      const entries: unknown = JSON.parse(header[1])
+      if (Array.isArray(entries) && entries.length > 0 && entries.length <= maxAttachments) {
+        const attachments = entries.map(attachmentFromHistory).filter((item) => item !== undefined)
+        if (attachments.length === entries.length)
+          return { text: content.slice(0, header.index), attachments }
       }
     } catch {
       // Ordinary text may contain a similar heading.

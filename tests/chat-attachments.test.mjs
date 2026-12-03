@@ -27,6 +27,18 @@ test('renders an image-only history entry without the gateway path or screenshot
   })
 })
 
+test('restores the preview identifier for new images alongside filename-only attachments', () => {
+  const content =
+    'Compare these.\n\n[Hermes UI attachments: [{"name":"photo.jpg","previewId":"photo-48"},"data.csv"]]\n\n[Image attached at: /tmp/test.jpg]\n[screenshot]'
+  assert.deepEqual(readAttachmentHistory(content), {
+    text: 'Compare these.',
+    attachments: [
+      { id: '0', name: 'photo.jpg', previewId: 'photo-48' },
+      { id: '1', name: 'data.csv' },
+    ],
+  })
+})
+
 test('refuses invalid files and measures the text limit across attachments', async () => {
   const selected = new File(['a'.repeat(128 * 1024)], 'data.txt')
   const extra = new File(['a'], 'extra.txt')

@@ -11,7 +11,7 @@ export type ToolCall = {
 }
 
 export type ApprovalDecision = 'once' | 'always' | 'deny'
-export type Attachment = { id: string; name: string }
+export type Attachment = { id: string; name: string; previewId?: string }
 export type Prompt = { text: string; mode?: ReasoningMode; attachments: Attachment[] }
 
 type UserMessage = Prompt & { id: string; role: 'user' }
