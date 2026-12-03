@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AppLayout } from '@/components/app-layout'
 import { Conversation, NewChat } from '@/pages/chat'
+import { DiagnosticsPage } from '@/pages/diagnostics'
 import { MemoryPage } from '@/pages/memory'
 import { SkillsPage } from '@/pages/skills'
 import { TasksPage } from '@/pages/tasks'
@@ -22,6 +23,7 @@ export default function App() {
               <Route path="skills" element={<SkillsPage />} />
               <Route path="memory" element={<MemoryPage />} />
               <Route path="tasks" element={<TasksPage />} />
+              <Route path="diagnostics" element={<DiagnosticsPage />} />
               <Route path="*" element={<EmptyPage title="Page not found" />} />
             </Route>
           </Route>
