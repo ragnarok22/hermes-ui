@@ -175,7 +175,7 @@ function VersionDetails({
       role="status"
       className={cn('flex min-w-0 text-muted-foreground', update ? 'text-xs' : 'text-sm')}
     >
-      <StatusLabel label={label} tone={tone} />
+      <StatusLabel label={label} tone={tone} wrap={Boolean(update)} />
     </div>
   )
 
