@@ -5,9 +5,8 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { ApiError, json, request } from './client.ts'
+import { json, request } from './client.ts'
 import { readChatHistory, type WireMessage } from '../lib/chat-history.ts'
-import { createId } from '../lib/id.ts'
 
 export type HermesSession = {
   id: string
@@ -146,25 +145,32 @@ export async function resetSessionHistory(query: QueryClient, deletedId: string)
   await refreshSessionHead(query)
 }
 
-export async function refreshSessionAfterRun(query: QueryClient, id: string) {
+export async function refreshSessionAfterRun(query: QueryClient, id: string, openingTurn = false) {
   const options = sessionQuery(id)
   const detail = { queryKey: options.queryKey, exact: true }
   await query.cancelQueries(detail)
   await query.invalidateQueries({ ...detail, refetchType: 'none' })
   const session = await query.fetchQuery(options).catch(() => undefined)
-  if (session) {
-    updateSessionList(query, session)
-    const head = query.getQueryData<SessionPage>(sessionKeys.list)
-    if (
-      session.last_active != null &&
-      session.preview !== undefined &&
-      head?.data.some((row) => row.id === session.id)
-    ) {
-      return
-    }
+  if (session) updateSessionList(query, session)
+  const head = query.getQueryData<SessionPage>(sessionKeys.list)
+  if (
+    session?.last_active == null ||
+    session.preview === undefined ||
+    !head?.data.some((row) => row.id === session.id)
+  ) {
+    // If detail omits list fields or the chat wasn't in the head, check the authoritative first page.
+    await refreshSessionHead(query)
   }
-  // If detail omits list fields or the chat wasn't in the head, check the authoritative first page.
-  await refreshSessionHead(query)
+  if (!openingTurn) return
+
+  // Hermes can replace the initial title asynchronously, even after the first reply ends.
+  for (const wait of [2_000, 5_000, 15_000]) {
+    await new Promise<void>((resolve) => setTimeout(resolve, wait))
+    const previous = query.getQueryData<HermesSession>(options.queryKey)
+    if (!previous) return
+    const updated = await query.fetchQuery({ ...options, retry: false }).catch(() => undefined)
+    if (updated && updated.title !== previous.title) updateSessionList(query, updated)
+  }
 }
 
 export function useMessages(id: string) {
@@ -178,21 +184,9 @@ export function useMessages(id: string) {
   })
 }
 
-export async function createSession(title: string) {
-  const create = (title: string) =>
-    request<{ session: HermesSession }>('/api/sessions', json('POST', { title }))
-  const { session } = await create(title).catch((error: unknown) => {
-    // Hermes uses invalid_title for both duplicate titles and validation errors.
-    if (
-      !(error instanceof ApiError) ||
-      error.code !== 'invalid_title' ||
-      !/^Title '.*' is already in use by session /.test(error.message)
-    ) {
-      throw error
-    }
-    const suffix = createId().replaceAll('-', '').slice(-8)
-    return create(`${title.trimEnd()} (${suffix})`)
-  })
+export async function createSession() {
+  // An explicit title is treated as user-authored and prevents Hermes from auto-titling.
+  const { session } = await request<{ session: HermesSession }>('/api/sessions', json('POST', {}))
   return session
 }
 

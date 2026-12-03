@@ -76,7 +76,7 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
     if (!prompt.attachments.length && !pendingSession.current)
       return runs.openConversation(prompt, selection)
     // Keep the original files and session available if the first submission is rejected.
-    const id = pendingSession.current ?? (await runs.createConversation(prompt))
+    const id = pendingSession.current ?? (await runs.createConversation())
     pendingSession.current = id
     if (!(await runs.send(id, prompt, selection))) {
       throw new Error(runs.turnStore.getState()[id]?.error ?? 'Could not send the message.')
@@ -433,8 +433,13 @@ const emptyMessages: Message[] = []
 export function Conversation() {
   const { id = '' } = useParams()
   const session = useSession(id)
-  useConversationTitle(session.data?.title)
   const messages = useMessages(id)
+  const firstMessage = messages.data?.find(
+    (message): message is UserMessage => message.role === 'user',
+  )
+  const preview = firstMessage?.text.trim() || firstMessage?.attachments[0]?.name
+  const title = session.data?.title || preview?.replace(/\s+/g, ' ').slice(0, 55) || 'Conversation'
+  useConversationTitle(title)
   const { data: catalog } = useModels()
   const selection = useSelectedModel(id)
   const error =
@@ -458,7 +463,7 @@ export function Conversation() {
   if (!session.data) return <EmptyPage title="Chat not found" />
   const view: ThreadSession = {
     id,
-    title: session.data.title || 'Conversation',
+    title,
     model: session.data.model ?? undefined,
     messages: messages.data ?? emptyMessages,
   }

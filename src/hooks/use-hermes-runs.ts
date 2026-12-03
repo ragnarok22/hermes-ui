@@ -68,6 +68,7 @@ type ActiveRun = {
   key: string
   id?: string
   cursor?: string
+  openingTurn?: boolean
   reconnectable?: boolean
   review?: { identity?: UnknownRunIdentity; pending?: boolean }
   stopRequested: boolean
@@ -218,7 +219,7 @@ export function useRunController() {
       active.current.delete(id)
       if (run.id) forgetRun(id, run.id)
     }
-    void refreshSessionAfterRun(query, id)
+    void refreshSessionAfterRun(query, id, run.openingTurn && status === 'completed')
     void query.invalidateQueries({ queryKey: sessionKeys.messages(id) })
     void query.invalidateQueries({ queryKey: jobsKey })
   }
@@ -409,16 +410,16 @@ export function useRunController() {
         (Array.isArray(input) &&
           Array.isArray(priorInput) &&
           JSON.stringify(input) === JSON.stringify(priorInput)))
+    const messages = query.getQueryData<Message[]>(sessionKeys.messages(id))
     const run: ActiveRun = {
       key: sameRequest ? prior.key : createId(),
+      openingTurn: messages?.length === 0,
       stopRequested: false,
       controller: new AbortController(),
     }
     const signal = run.controller.signal
     active.current.set(id, run)
-    const before = new Set(
-      query.getQueryData<Message[]>(sessionKeys.messages(id))?.map(({ id }) => id),
-    )
+    const before = new Set(messages?.map(({ id }) => id))
     setTurn(id, {
       key: run.key,
       text,
@@ -538,18 +539,15 @@ export function useRunController() {
     }
   }
 
-  async function createConversation({ text, attachments }: RunPrompt) {
-    const title = (text.trim() || attachments[0]?.name || 'New chat')
-      .replace(/\s+/g, ' ')
-      .slice(0, 55)
-    const session = await createSession(title)
+  async function createConversation() {
+    const session = await createSession()
     void cacheCreatedSession(query, session)
     query.setQueryData(sessionKeys.messages(session.id), [])
     return session.id
   }
 
   async function openConversation(prompt: RunPrompt, model?: ModelSelection) {
-    const id = await createConversation(prompt)
+    const id = await createConversation()
     void send(id, prompt, model)
     return id
   }
