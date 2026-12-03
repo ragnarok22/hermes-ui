@@ -24,7 +24,6 @@ import { RequestState } from '@/components/request-state'
 import { SessionActions } from '@/components/session-actions'
 import { StatusLabel } from '@/components/server-status'
 import { Button } from '@/components/ui/button'
-import { useRuns } from '@/hooks/use-hermes-runs'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
@@ -121,7 +120,6 @@ function Sidebar({
   const activeJobs = (useMocks ? demoJobs : (jobs.data ?? [])).filter(
     ({ enabled }) => enabled,
   ).length
-  const { turns } = useRuns()
   const theme = useDemo((state) => state.theme)
   const toggleTheme = useDemo((state) => state.toggleTheme)
   const systemDark = useSyncExternalStore(
@@ -217,13 +215,7 @@ function Sidebar({
                     >
                       <span className="truncate">{session.title}</span>
                     </NavLink>
-                    {!useMocks && (
-                      <SessionActions
-                        id={session.id}
-                        title={session.title}
-                        disabled={turns[session.id]?.running}
-                      />
-                    )}
+                    {!useMocks && <SessionActions id={session.id} title={session.title} />}
                   </div>
                 ))}
               </div>

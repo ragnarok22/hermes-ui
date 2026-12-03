@@ -19,7 +19,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { useRuns } from '@/hooks/use-hermes-runs'
+import { useRuns, useRunState, type LiveTurn } from '@/hooks/use-hermes-runs'
 import { suggestions } from '@/lib/chat-copy'
 import type { Message, Prompt, Session } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
@@ -199,10 +199,7 @@ const MessageHistory = memo(function MessageHistory({
   ))
 })
 
-function useTurnMessages(
-  messages: Message[],
-  turn: ReturnType<typeof useRuns>['turns'][string] | undefined,
-) {
+function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
   const before = turn?.before
   const saved = useMemo(() => {
     if (!before) return
@@ -259,7 +256,7 @@ function ChatThread({
   const demoBusy = useDemo((state) => Boolean(state.runs[session.id]))
   const runs = useRuns()
   const model = useSelectedModel(session.id)
-  const turn = runs.turns[session.id]
+  const turn = useRunState((turns) => turns[session.id])
   const busy = useMocks ? demoBusy : Boolean(turn?.running)
   const blocked = !useMocks && Boolean(turn?.review || turn?.checking || turn?.disconnected)
   const send = useDemo((state) => state.send)

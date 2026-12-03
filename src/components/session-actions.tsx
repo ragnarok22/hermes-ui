@@ -1,37 +1,36 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { matchPath, useLocation, useNavigate } from 'react-router-dom'
-import { deleteSession, renameSession, sessionKeys } from '@/api/sessions'
+import {
+  cacheRenamedSession,
+  deleteSession,
+  renameSession,
+  resetSessionHistory,
+  sessionKeys,
+} from '@/api/sessions'
 import { RenameDeleteActions, type RenameDeleteAction } from '@/components/rename-delete-actions'
+import { useRunState } from '@/hooks/use-hermes-runs'
 
-export function SessionActions({
-  id,
-  title,
-  disabled,
-}: {
-  id: string
-  title: string
-  disabled?: boolean
-}) {
+export function SessionActions({ id, title }: { id: string; title: string }) {
+  const running = useRunState((turns) => Boolean(turns[id]?.running))
   const [action, setAction] = useState<RenameDeleteAction['type']>()
   const query = useQueryClient()
   const navigate = useNavigate()
   const location = useLocation()
   const mutation = useMutation({
     mutationFn: async (choice: RenameDeleteAction) => {
-      if (choice.type === 'rename') await renameSession(id, choice.name)
-      else await deleteSession(id)
+      if (choice.type === 'rename') return (await renameSession(id, choice.name)).session
+      await deleteSession(id)
     },
-    onSuccess: (_, choice) => {
+    onSuccess: (session, choice) => {
       setAction(undefined)
-      void query.invalidateQueries({ queryKey: sessionKeys.list })
-      if (choice.type === 'rename')
-        void query.invalidateQueries({ queryKey: sessionKeys.detail(id) })
-      else {
+      if (session) void cacheRenamedSession(query, session)
+      if (choice.type === 'delete') {
         if (matchPath('/c/:id', location.pathname)?.params.id === id)
           void navigate('/', { replace: true })
         query.removeQueries({ queryKey: sessionKeys.detail(id) })
         query.removeQueries({ queryKey: sessionKeys.messages(id) })
+        void resetSessionHistory(query, id)
       }
     },
   })
@@ -54,7 +53,7 @@ export function SessionActions({
           </p>
         )
       }
-      disabled={disabled}
+      disabled={running}
       triggerClassName="shrink-0 text-muted-foreground"
     />
   )

@@ -1,5 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useStore } from 'zustand'
+import { createStore } from 'zustand/vanilla'
 import { ApiError, isRecord } from '@/api/client'
 import { jobsKey } from '@/api/jobs'
 import {
@@ -40,7 +42,7 @@ export type RunControl = ControlIdentity & { key: string } & (
 type LiveTool = ToolCall & { id: string; failed?: boolean }
 export type RunReview = { canResolve: boolean; pending?: boolean; error?: string }
 
-type LiveTurn = {
+export type LiveTurn = {
   key: string
   text?: string
   output: string
@@ -184,7 +186,7 @@ function delay(ms: number, signal: AbortSignal) {
 
 export function useRunController() {
   const query = useQueryClient()
-  const [turns, setTurns] = useState<Record<string, LiveTurn>>({})
+  const [turnStore] = useState(() => createStore<Partial<Record<string, LiveTurn>>>(() => ({})))
   const active = useRef(new Map<string, ActiveRun>())
   const uncertain = useRef(
     new Map<string, { key: string; input: string; model?: ModelSelection; mode?: ReasoningMode }>(),
@@ -199,9 +201,14 @@ export function useRunController() {
   }, [])
 
   function update(id: string, run: ActiveRun, change: (turn: LiveTurn) => LiveTurn) {
-    setTurns((current) =>
-      current[id]?.key === run.key ? { ...current, [id]: change(current[id]) } : current,
-    )
+    turnStore.setState((current) => {
+      const turn = current[id]
+      return turn?.key === run.key ? { ...current, [id]: change(turn) } : current
+    }, true)
+  }
+
+  function setTurn(id: string, turn: LiveTurn) {
+    turnStore.setState((current) => ({ ...current, [id]: turn }), true)
   }
 
   function finish(id: string, run: ActiveRun, status: string, output?: string, error?: string) {
@@ -415,21 +422,18 @@ export function useRunController() {
     const before = new Set(
       query.getQueryData<Message[]>(sessionKeys.messages(id))?.map(({ id }) => id),
     )
-    setTurns((current) => ({
-      ...current,
-      [id]: {
-        key: run.key,
-        text,
-        output: '',
-        tools: [],
-        controls: [],
-        running: true,
-        stopping: false,
-        accepted: false,
-        startedAt: Date.now(),
-        before,
-      },
-    }))
+    setTurn(id, {
+      key: run.key,
+      text,
+      output: '',
+      tools: [],
+      controls: [],
+      running: true,
+      stopping: false,
+      accepted: false,
+      startedAt: Date.now(),
+      before,
+    })
     try {
       let started: RunStatus
       for (let retry = 0; ; retry++) {
@@ -478,21 +482,18 @@ export function useRunController() {
       controller: new AbortController(),
     }
     active.current.set(id, run)
-    setTurns((current) => ({
-      ...current,
-      [id]: {
-        key: run.key,
-        output: '',
-        tools: [],
-        controls: [],
-        running: false,
-        stopping: false,
-        accepted: true,
-        checking: true,
-        startedAt: Date.now(),
-        before: new Set(),
-      },
-    }))
+    setTurn(id, {
+      key: run.key,
+      output: '',
+      tools: [],
+      controls: [],
+      running: false,
+      stopping: false,
+      accepted: true,
+      checking: true,
+      startedAt: Date.now(),
+      before: new Set(),
+    })
     void stream(id, run, runId, true)
     return true
   }
@@ -593,7 +594,7 @@ export function useRunController() {
   }
 
   return {
-    turns,
+    turnStore,
     openConversation,
     send,
     stop,
@@ -611,4 +612,8 @@ export function useRuns() {
   const context = useContext(RunsContext)
   if (!context) throw new Error('Hermes runs require a provider.')
   return context
+}
+
+export function useRunState<T>(select: (turns: Partial<Record<string, LiveTurn>>) => T) {
+  return useStore(useRuns().turnStore, select)
 }

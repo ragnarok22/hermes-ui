@@ -135,7 +135,10 @@ export async function cacheRenamedSession(query: QueryClient, session: HermesSes
     query.cancelQueries({ queryKey: sessionKeys.list }),
     query.cancelQueries({ queryKey: sessionKeys.detail(session.id), exact: true }),
   ])
-  query.setQueryData(sessionKeys.detail(session.id), session)
+  query.setQueryData<HermesSession>(sessionKeys.detail(session.id), (current) => ({
+    ...current,
+    ...session,
+  }))
   updateSessionList(query, session)
   await refreshSessionHead(query)
 }
