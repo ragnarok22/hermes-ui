@@ -235,18 +235,32 @@ function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
   }, [key, prompt, attachments, saved])
   const answer = turn ? saved?.answers.get(turn.output) : undefined
   const tools = turn?.tools
-  const seconds = Math.round(turn?.elapsed ?? 0)
+  const controls = turn?.controls
+  const running = Boolean(turn?.running && !turn.disconnected && !turn.checking)
+  const seconds = running || turn?.elapsed === undefined ? undefined : Math.round(turn.elapsed)
+  const activity = useMemo(() => {
+    if (!tools?.length) return
+    const awaitingApproval = new Set(
+      controls?.flatMap((control) =>
+        control.kind === 'approval' && control.toolId ? [control.toolId] : [],
+      ),
+    )
+    const actions = awaitingApproval.size
+      ? tools.filter(({ id }) => !awaitingApproval.has(id))
+      : tools
+    if (actions.length) return { tools: actions, seconds, running }
+  }, [tools, controls, seconds, running])
   const messageWithActivity = useMemo(
-    () => (answer && tools?.length ? { ...answer, activity: { tools, seconds } } : undefined),
-    [answer, tools, seconds],
+    () => (answer && activity ? { ...answer, activity } : undefined),
+    [answer, activity],
   )
   const pendingAssistant: AssistantMessage | undefined =
-    turn && !answer && (turn.output || tools?.length)
+    turn && !answer && (turn.output || activity)
       ? {
           id: turn.key + '-assistant',
           role: 'assistant',
           text: turn.output,
-          activity: tools?.length ? { tools, seconds } : undefined,
+          activity,
         }
       : undefined
 

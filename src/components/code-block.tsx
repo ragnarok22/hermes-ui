@@ -1,10 +1,13 @@
 import { Fragment, useEffect, useState } from 'react'
+import { cn } from '@/lib/utils'
 import { CopyControl } from './copy-control'
 import type { BundledLanguage, TokensResult } from 'shiki/bundle/web'
 
 type CodeBlockProps = {
   code: string
   language: string
+  label?: string
+  compact?: boolean
 }
 
 type Highlight = CodeBlockProps & { result: TokensResult }
@@ -17,10 +20,11 @@ async function highlightCode(code: string, language: string) {
   }
 }
 
-export function CodeBlock({ code, language }: CodeBlockProps) {
+export function CodeBlock({ code, language, label, compact }: CodeBlockProps) {
   const [highlight, setHighlight] = useState<Highlight>()
 
   useEffect(() => {
+    if (language === 'text') return
     let active = true
 
     void highlightCode(code, language)
@@ -40,13 +44,22 @@ export function CodeBlock({ code, language }: CodeBlockProps) {
     highlight?.code === code && highlight.language === language ? highlight.result : undefined
 
   return (
-    <div className="not-prose min-w-0 overflow-hidden rounded-2xl border border-transparent bg-muted/70">
+    <div
+      className={cn(
+        'not-prose min-w-0 overflow-hidden rounded-2xl border border-transparent bg-muted/70',
+        compact && 'rounded-lg',
+      )}
+    >
       <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-1 text-xs text-muted-foreground">
-        <span>{language === 'text' ? 'Code' : language}</span>
-        <CopyControl text={code} label="Copy code" />
+        <span>{label ?? (language === 'text' ? 'Code' : language)}</span>
+        <CopyControl text={code} label={label ? `Copy ${label.toLowerCase()}` : 'Copy code'} />
       </div>
       <pre
-        className="m-0 overflow-x-auto rounded-none bg-transparent p-3 font-mono text-[13px] text-foreground"
+        tabIndex={compact ? 0 : undefined}
+        className={cn(
+          'm-0 overflow-x-auto rounded-none bg-transparent p-3 font-mono text-[13px] text-foreground',
+          compact && 'max-h-64 overflow-auto text-xs whitespace-pre-wrap wrap-anywhere',
+        )}
         style={{ backgroundColor: result?.bg, color: result?.fg }}
       >
         <code className={`language-${language}`}>

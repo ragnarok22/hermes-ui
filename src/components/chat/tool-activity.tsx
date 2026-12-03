@@ -1,0 +1,127 @@
+import { Activity, Bot, CircleX, FileText, Globe, Terminal, Wrench } from 'lucide-react'
+import { memo, useState } from 'react'
+import { CodeBlock } from '@/components/code-block'
+import {
+  Trace,
+  TraceCollapsible,
+  TraceCollapsibleContent,
+  TraceCollapsibleTrigger,
+  TraceDescription,
+  TraceIcon,
+  TraceLine,
+  TraceTitle,
+} from '@/components/ui/trace'
+import type { ChatActivity, ToolCall } from '@/lib/chat-types'
+import { describeToolError } from '@/lib/tool-activity'
+
+const toolIcons = { terminal: Terminal, file: FileText, web: Globe, subagent: Bot, tool: Wrench }
+const statusLabels = {
+  running: 'Running',
+  completed: 'Ran',
+  failed: 'Failed',
+  denied: 'Denied',
+  interrupted: 'Interrupted',
+  unconfirmed: 'Outcome unknown',
+}
+const internalFrame = /(?:node_modules|node:internal|site-packages)/
+
+function ToolRow({ tool, running }: { tool: ToolCall; running: boolean }) {
+  const status = !running && tool.status === 'running' ? 'unconfirmed' : tool.status
+  const error = status === 'failed' && tool.output ? describeToolError(tool.output) : undefined
+  const detail = error?.title || tool.input?.trim().split(/\r?\n/, 1)[0]
+  const Icon = status === 'failed' ? CircleX : toolIcons[tool.kind]
+  const line = (
+    <TraceLine
+      status={status === 'failed' ? 'error' : status === 'running' ? 'running' : undefined}
+    >
+      <TraceIcon>
+        <Icon />
+      </TraceIcon>
+      <TraceTitle>
+        {statusLabels[status]}: {tool.label}
+        {detail ? ` · ${detail}` : ''}
+      </TraceTitle>
+    </TraceLine>
+  )
+
+  if (status === 'running' || (!tool.input && !tool.output)) return line
+
+  return (
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+      <TraceCollapsibleContent className="grid gap-2">
+        {tool.input && (
+          <CodeBlock code={tool.input} language="text" label="Input preview" compact />
+        )}
+        {error?.trace ? (
+          <pre
+            aria-label="Stack trace"
+            tabIndex={0}
+            className="max-h-64 overflow-auto rounded-lg bg-muted/70 p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
+          >
+            <code>
+              {error.trace.message && (
+                <span className="text-destructive">{error.trace.message + '\n'}</span>
+              )}
+              {error.trace.frames.map((frame, index) => (
+                <span
+                  key={index}
+                  className={internalFrame.test(frame) ? 'text-muted-foreground' : undefined}
+                >
+                  {frame + '\n'}
+                </span>
+              ))}
+            </code>
+          </pre>
+        ) : tool.output ? (
+          <CodeBlock
+            code={tool.output}
+            language="text"
+            label={status === 'failed' ? 'Error preview' : 'Output preview'}
+            compact
+          />
+        ) : status === 'failed' || status === 'completed' ? (
+          <p className="text-xs text-muted-foreground">Result preview unavailable.</p>
+        ) : null}
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  )
+}
+
+export const ToolActivity = memo(function ToolActivity({ running, seconds, tools }: ChatActivity) {
+  const [open, setOpen] = useState<boolean>()
+  const failed = tools.filter((tool) => tool.status === 'failed').length
+  const denied = tools.filter((tool) => tool.status === 'denied').length
+
+  return (
+    <Trace>
+      <TraceCollapsible open={open ?? running} onOpenChange={setOpen}>
+        <TraceCollapsibleTrigger>
+          <TraceLine status={running ? 'running' : undefined}>
+            <TraceIcon>
+              <Activity />
+            </TraceIcon>
+            <TraceTitle>
+              {running ? 'Working' : 'Activity'} · {tools.length}{' '}
+              {tools.length === 1 ? 'action' : 'actions'}
+            </TraceTitle>
+            {failed > 0 && (
+              <TraceDescription className="text-destructive">{failed} failed</TraceDescription>
+            )}
+            {denied > 0 && <TraceDescription>{denied} denied</TraceDescription>}
+            {seconds !== undefined && (
+              <TraceDescription className="hidden sm:inline">{seconds} s</TraceDescription>
+            )}
+          </TraceLine>
+        </TraceCollapsibleTrigger>
+        <TraceCollapsibleContent>
+          <Trace>
+            {tools.map((tool) => (
+              <ToolRow key={tool.id} tool={tool} running={running} />
+            ))}
+          </Trace>
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    </Trace>
+  )
+})

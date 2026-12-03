@@ -29,13 +29,14 @@ import type { ModelSelection } from '@/api/models'
 import type { RunPrompt } from '@/lib/chat-attachments'
 import type { Attachment, Message, ToolCall } from '@/lib/chat-types'
 import { createId } from '@/lib/id'
+import { approvalToolId, denyTool, settleTools, updateTools } from '@/lib/tool-activity'
 import { forgetRun, trackedRun, trackRun } from '@/lib/tracked-runs'
 
 const validChoices = new Set<ApprovalChoice>(['once', 'session', 'always', 'deny'])
 const terminalStatuses = new Set(['completed', 'failed', 'interrupted', 'cancelled'])
 
 export type RunControl = ControlIdentity & { key: string } & (
-    | { kind: 'approval'; command: string; choices: ApprovalChoice[] }
+    | { kind: 'approval'; command: string; choices: ApprovalChoice[]; toolId?: string }
     | { kind: 'clarify'; question: string }
   )
 
@@ -72,7 +73,11 @@ type ActiveRun = {
   controller: AbortController
 }
 
-function controlFrom(kind: string, value: Record<string, unknown>): RunControl | undefined {
+function controlFrom(
+  kind: string,
+  value: Record<string, unknown>,
+  tools: ToolCall[],
+): RunControl | undefined {
   const requestId = value.prompt_id ?? value.request_id
   const identity = {
     request_id: typeof requestId === 'string' ? requestId : undefined,
@@ -91,6 +96,7 @@ function controlFrom(kind: string, value: Record<string, unknown>): RunControl |
       kind,
       command: typeof command === 'string' ? command : 'Hermes is requesting approval.',
       choices: [...choices],
+      toolId: typeof value.command === 'string' ? approvalToolId(tools, value.command) : undefined,
     }
   }
   if (
@@ -107,38 +113,6 @@ function addControl(controls: RunControl[], control: RunControl) {
   return [...controls.filter((existing) => existing.key !== control.key), control]
 }
 
-function updateTool(tools: ToolCall[], event: Record<string, unknown>, name: string, type: string) {
-  const isChild = type.startsWith('subagent.')
-  const key = isChild
-    ? (event.child_session_id ??
-      (event.delegation_id !== undefined && event.task_index !== undefined
-        ? JSON.stringify([event.delegation_id, event.task_index])
-        : undefined))
-    : event.tool_call_id
-  const started = type.endsWith('.started') || type.endsWith('.start')
-  const previous =
-    key === undefined
-      ? started
-        ? undefined
-        : tools.findLast((tool) => tool.label === name)
-      : tools.find((tool) => tool.id === String(key))
-  const kind = name === 'terminal' ? 'terminal' : /file|patch/.test(name) ? 'file' : 'web'
-  const detail = [event.preview, event.summary, event.task, previous?.output].find(
-    (value) => typeof value === 'string' && value.length > 0,
-  )
-  const next: ToolCall = {
-    id: previous?.id ?? (key === undefined ? createId() : String(key)),
-    kind,
-    label: name,
-    output: typeof detail === 'string' ? detail : '',
-    failed:
-      type === 'tool.failed' ||
-      event.error === true ||
-      ['error', 'failed', 'failure'].includes(String(event.status)),
-  }
-  return previous ? tools.map((tool) => (tool.id === previous.id ? next : tool)) : [...tools, next]
-}
-
 function applyEvent(turn: LiveTurn, event: Record<string, unknown>) {
   const type = event.event
   if (type === 'message.delta' && typeof event.delta === 'string')
@@ -147,22 +121,23 @@ function applyEvent(turn: LiveTurn, event: Record<string, unknown>) {
     return { ...turn, output: turn.output + event.text + '\n\n' }
   }
   if (type === 'approval.request' || type === 'clarify.request') {
-    const control = controlFrom(type.split('.')[0], event)
+    const control = controlFrom(type.split('.')[0], event, turn.tools)
     return control ? { ...turn, controls: addControl(turn.controls, control) } : turn
   }
   if (type === 'approval.settled' || type === 'approval.responded' || type === 'clarify.settled') {
     const key = event.prompt_id ?? event.request_id ?? type.split('.')[0]
-    return { ...turn, controls: turn.controls.filter((control) => control.key !== key) }
+    const control = turn.controls.find((control) => control.key === key)
+    return {
+      ...turn,
+      tools:
+        control?.kind === 'approval' && event.choice === 'deny'
+          ? denyTool(turn.tools, control.toolId)
+          : turn.tools,
+      controls: turn.controls.filter((control) => control.key !== key),
+    }
   }
-  if (typeof type === 'string' && (type.startsWith('tool.') || type.startsWith('subagent.'))) {
-    const name = type.startsWith('subagent.')
-      ? 'Subagent'
-      : typeof event.tool === 'string'
-        ? event.tool
-        : 'Tool'
-    return { ...turn, tools: updateTool(turn.tools, event, name, type) }
-  }
-  return turn
+  const tools = updateTools(turn.tools, event)
+  return tools === turn.tools ? turn : { ...turn, tools }
 }
 
 function errorMessage(error: unknown) {
@@ -217,6 +192,7 @@ export function useRunController() {
       running: false,
       stopping: false,
       controls: [],
+      tools: settleTools(turn.tools, status),
       output: output || turn.output,
       checking: false,
       disconnected: false,
@@ -265,17 +241,19 @@ export function useRunController() {
       return true
     }
     run.review = undefined
-    const controls = status.pending_controls?.flatMap((value) => {
-      const control = controlFrom(String(value.kind), value)
-      return control ? [control] : []
+    update(id, run, (turn) => {
+      const controls = status.pending_controls?.flatMap((value) => {
+        const control = controlFrom(String(value.kind), value, turn.tools)
+        return control ? [control] : []
+      })
+      return {
+        ...turn,
+        running: true,
+        checking: false,
+        review: undefined,
+        controls: controls ?? turn.controls,
+      }
     })
-    update(id, run, (turn) => ({
-      ...turn,
-      running: true,
-      checking: false,
-      review: undefined,
-      controls: controls ?? turn.controls,
-    }))
     return false
   }
 
@@ -579,6 +557,10 @@ export function useRunController() {
       update(id, run, (turn) => ({
         ...turn,
         error: undefined,
+        tools:
+          control.kind === 'approval' && value === 'deny'
+            ? denyTool(turn.tools, control.toolId)
+            : turn.tools,
         controls: turn.controls.filter(({ key }) => key !== control.key),
       }))
     } catch (error) {

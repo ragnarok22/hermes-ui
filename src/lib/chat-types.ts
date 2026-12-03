@@ -2,11 +2,14 @@ export type Attachment = { id: string; name: string; previewId?: string }
 
 export type ToolCall = {
   id: string
-  kind: 'terminal' | 'file' | 'web'
+  kind: 'terminal' | 'file' | 'web' | 'subagent' | 'tool'
   label: string
-  output: string
-  failed?: boolean
+  status: 'running' | 'completed' | 'failed' | 'denied' | 'interrupted' | 'unconfirmed'
+  input?: string
+  output?: string
 }
+
+export type ChatActivity = { running: boolean; seconds?: number; tools: ToolCall[] }
 
 export type UserMessage = {
   id: string
@@ -19,7 +22,7 @@ export type AssistantMessage = {
   id: string
   role: 'assistant'
   text: string
-  activity?: { seconds: number; tools: ToolCall[] }
+  activity?: ChatActivity
 }
 
 export type Message = UserMessage | AssistantMessage

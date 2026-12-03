@@ -1,52 +1,13 @@
-import { ChevronRight, FileText, Globe, ShieldCheck, Terminal } from 'lucide-react'
-import { Collapsible } from 'radix-ui'
+import { ShieldCheck } from 'lucide-react'
 import { memo, useState } from 'react'
 import type { ApprovalChoice } from '@/api/runs'
 import type { RunControl } from '@/hooks/use-hermes-runs'
-import type { Message, ToolCall } from '@/lib/chat-types'
-import { cn } from '@/lib/utils'
+import type { Message } from '@/lib/chat-types'
 import { CopyControl } from '@/components/copy-control'
 import { ResponseMarkdown } from '@/components/response-markdown'
 import { Button } from '@/components/ui/button'
 import { SentAttachments } from './attachment-preview'
-
-const toolIcons = { terminal: Terminal, file: FileText, web: Globe }
-
-function ToolActivity({ seconds, tools }: { seconds: number; tools: ToolCall[] }) {
-  return (
-    <Collapsible.Root className="flex flex-col gap-2">
-      <Collapsible.Trigger className="group flex items-center gap-1.5 self-start rounded py-1 text-sm text-muted-foreground hover:text-foreground">
-        Worked for {seconds} s · {tools.length} {tools.length === 1 ? 'tool' : 'tools'}
-        <ChevronRight
-          size={14}
-          className="transition-transform group-data-[state=open]:rotate-90"
-        />
-      </Collapsible.Trigger>
-      <Collapsible.Content>
-        <ul className="flex flex-col gap-0.5 border-l-2 border-accent pl-3.5 text-sm">
-          {tools.map((tool) => {
-            const Icon = toolIcons[tool.kind]
-            return (
-              <li
-                className={cn(
-                  'flex min-w-0 items-start gap-2 py-1',
-                  tool.failed && 'text-destructive',
-                )}
-                key={tool.id}
-              >
-                <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className={cn('shrink-0', !tool.failed && 'text-muted-foreground')}>
-                  {tool.label}
-                </span>
-                <code className="break-all text-[13px]">{tool.output}</code>
-              </li>
-            )
-          })}
-        </ul>
-      </Collapsible.Content>
-    </Collapsible.Root>
-  )
-}
+import { ToolActivity } from './tool-activity'
 
 function Approval({
   command,
@@ -171,10 +132,14 @@ export const ChatMessage = memo(function ChatMessage({ message }: { message: Mes
   return (
     <article aria-label="Response from Hermes" className="flex min-w-0 flex-col gap-3.5">
       {message.activity && <ToolActivity {...message.activity} />}
-      <ResponseMarkdown text={message.text} />
-      <div className="-ml-2 flex gap-0.5">
-        {message.text && <CopyControl text={message.text} label="Copy response" />}
-      </div>
+      {message.text && (
+        <>
+          <ResponseMarkdown text={message.text} />
+          <div className="-ml-2 flex gap-0.5">
+            <CopyControl text={message.text} label="Copy response" />
+          </div>
+        </>
+      )}
     </article>
   )
 })
