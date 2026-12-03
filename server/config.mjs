@@ -1,63 +1,68 @@
-import { chmodSync, existsSync, appendFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { loadEnvFile } from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { input, password } from '@inquirer/prompts'
+import { parseEnv } from 'node:util'
 
-const defaultUrl = 'http://127.0.0.1:8642'
 export const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
 
-function validateUrl(value) {
-  if (/['"\r\n]/.test(value) || value !== value.trim()) return false
+export function parseUrl(value) {
+  if (typeof value !== 'string' || /['"\\\s]/.test(value)) return undefined
   try {
     const url = new URL(value)
-    return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash) return url
   } catch {
-    return false
+    return undefined
   }
 }
 
-const validateKey = (value) => /^[\x21-\x7e]+$/.test(value) && !/['"`\\]/.test(value)
+export const validateKey = (value) => typeof value === 'string' && /^[\x21-\x7e]+$/.test(value) && !/['"`\\]/.test(value)
 
-export async function configure() {
+export function saveGateway(config, url, key) {
+  const { envFile } = config
+  const previous = existsSync(envFile) ? readFileSync(envFile, 'utf8') : ''
+  const entries = []
+  if (!config.url) entries.push(`HERMES_URL='${url.href}'`)
+  if (!config.key) entries.push(`HERMES_API_KEY='${key}'`)
+  const temporary = `${envFile}.${randomUUID()}.tmp`
+  const separator = previous && !previous.endsWith('\n') ? '\n' : ''
+  try {
+    writeFileSync(temporary, previous + separator + entries.join('\n') + '\n', { mode: 0o600, flag: 'wx' })
+    renameSync(temporary, envFile)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+  config.url = url
+  config.key = key
+}
+
+export function configure() {
   const envFile = process.env.HERMES_UI_ENV_FILE ?? fileURLToPath(new URL('../.env', import.meta.url))
-  if (existsSync(envFile)) loadEnvFile(envFile)
+  const hasEnvFile = existsSync(envFile)
+  if (hasEnvFile) loadEnvFile(envFile)
 
   const mockMode = process.env.VITE_USE_MOCKS === 'true'
-  let url = process.env.HERMES_URL
-  let key = process.env.HERMES_API_KEY
-  if (!mockMode && (!url || !key)) {
-    if (!process.stdin.isTTY || !process.stdout.isTTY) {
-      throw new Error('Set HERMES_URL and HERMES_API_KEY in .env or start an interactive terminal to configure Hermes.')
-    }
-    const entries = []
-    if (!url) {
-      url = await input({ message: 'Hermes API URL', default: defaultUrl, validate: (value) => validateUrl(value) || 'Enter an HTTP or HTTPS API URL.' })
-      entries.push(`HERMES_URL='${url}'`)
-    }
-    if (!key) {
-      key = await password({ message: 'Hermes API key', mask: '*', validate: (value) => validateKey(value) || 'Enter a valid bearer key.' })
-      entries.push(`HERMES_API_KEY='${key}'`)
-    }
-    if (existsSync(envFile)) chmodSync(envFile, 0o600)
-    appendFileSync(envFile, '\n' + entries.join('\n') + '\n', { mode: 0o600 })
-  }
-
-  if (!validateUrl(url ?? defaultUrl) || (key && !validateKey(key))) {
+  const storedGateway = hasEnvFile && (!process.env.HERMES_URL || !process.env.HERMES_API_KEY)
+    ? parseEnv(readFileSync(envFile, 'utf8')) : {}
+  const address = process.env.HERMES_URL || storedGateway.HERMES_URL
+  const url = parseUrl(address)
+  const key = process.env.HERMES_API_KEY || storedGateway.HERMES_API_KEY || undefined
+  if ((address && !url) || (key && !validateKey(key))) {
     throw new Error('Review HERMES_URL and HERMES_API_KEY. The URL must be HTTP(S) and the key must be a bearer token.')
   }
   const port = Number(process.env.PORT ?? 8080)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PORT must be an integer between 1 and 65535.')
   const publicOrigin = process.env.PUBLIC_ORIGIN ? new URL(process.env.PUBLIC_ORIGIN).origin : undefined
-  const dashboardUrl = process.env.HERMES_DASHBOARD_URL
+  const dashboardUrl = parseUrl(process.env.HERMES_DASHBOARD_URL)
   const dashboardToken = process.env.HERMES_DASHBOARD_TOKEN
   const memoryToken = process.env.HERMES_MEMORY_READ_TOKEN
   const host = process.env.HOST || '127.0.0.1'
-  if (dashboardUrl || dashboardToken) {
-    if (!dashboardUrl || !validateUrl(dashboardUrl) || !dashboardToken || !validateKey(dashboardToken)) {
+  if (process.env.HERMES_DASHBOARD_URL || dashboardToken) {
+    if (!dashboardUrl || !validateKey(dashboardToken)) {
       throw new Error('Set both HERMES_DASHBOARD_URL and HERMES_DASHBOARD_TOKEN to use Dashboard features.')
     }
   }
-  const dashboard = dashboardUrl && dashboardToken ? { url: new URL(dashboardUrl), token: dashboardToken, memoryToken } : undefined
+  const dashboard = dashboardUrl && dashboardToken ? { url: dashboardUrl, token: dashboardToken, memoryToken } : undefined
   if (memoryToken) {
     if (!dashboard || !validateKey(memoryToken) || memoryToken === dashboard.token) {
       throw new Error('Memory requires a Dashboard connection and a separate HERMES_MEMORY_READ_TOKEN.')
@@ -66,5 +71,5 @@ export async function configure() {
       throw new Error('Memory requires a loopback Dashboard URL and a loopback HOST for Hermes UI.')
     }
   }
-  return { url: new URL(url ?? defaultUrl), key, port, publicOrigin, dashboard, host }
+  return { url, key, envFile, mockMode, port, publicOrigin, dashboard, host }
 }

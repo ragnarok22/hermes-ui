@@ -13,7 +13,6 @@
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
     "@hono/node-server": "^2.1.11",
-    "@inquirer/prompts": "^8.8.1",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.4",
