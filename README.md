@@ -12,13 +12,13 @@ A self-hosted web interface for [Hermes Agent](https://hermes-agent.nousresearch
 
 ## What works
 
-- **Chat** streams replies and tool activity, shows model rates and conversation cost estimates from Hermes, and supports approvals, clarifications, and stopping a run.
+- **Chat** streams replies and tool activity, shows model rates and conversation cost estimates from Hermes, and supports approvals, clarifications, and stopping a run. Attach PNG or JPEG images with a vision-capable model, or UTF-8 text files such as Markdown, CSV, JSON, and source code.
 - **Server diagnostics** shows live gateway readiness, database and disk checks, and active API runs. Open it from the server status in the sidebar.
 - **Run recovery** lets you review an unknown run after a gateway restart and continue the chat. It remembers the run ID in the same browser.
 - **Memory** shows the active profile's `USER.md` and `MEMORY.md` through an optional [read-only Dashboard plugin](INSTALLATION.md#optional-read-only-memory).
 - **Skills** lists installed skills. The read-only Tools tab shows the Hermes API server's toolsets and their availability. Connecting a private Hermes Dashboard adds catalog search, installation, and enablement controls.
 - **Scheduled tasks** can be listed, paused, resumed, and run on demand. New schedules are sent to Hermes as chat requests.
-- **Demo mode** works with sample data and includes filename-only attachments. File uploads are pending.
+- **Demo mode** works with sample data and simulates attachments using filenames.
 
 ## Installation
 

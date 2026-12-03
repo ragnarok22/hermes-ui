@@ -29,7 +29,7 @@ const runPath = (id: string): `/v1/runs/${string}` =>
 
 export function startRun(
   sessionId: string,
-  input: string,
+  input: RunInput,
   idempotencyKey: string,
   model?: ModelSelection,
   signal?: AbortSignal,
@@ -101,3 +101,4 @@ export function respondToApproval(
 export function respondToClarification(runId: string, identity: ControlIdentity, answer: string) {
   return request<unknown>(`${runPath(runId)}/clarify`, json('POST', { ...identity, answer }))
 }
+import type { RunInput } from '@/lib/chat-attachments'

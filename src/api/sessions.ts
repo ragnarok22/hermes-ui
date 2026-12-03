@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import { isRecord, json, request, useMocks } from './client'
+import { readAttachmentHistory } from '@/lib/chat-attachments'
 import type { Message } from '@/mockup-data'
 
 export type HermesSession = {
@@ -198,7 +199,7 @@ export function useMessages(id: string) {
                 : ''
           if (!text) return []
           const id = String(message.id)
-          if (message.role === 'user') return [{ id, role: 'user', text, attachments: [] }]
+          if (message.role === 'user') return [{ id, role: 'user', ...readAttachmentHistory(text) }]
           if (
             message.role === 'assistant' &&
             (!Array.isArray(message.tool_calls) || message.tool_calls.length === 0)

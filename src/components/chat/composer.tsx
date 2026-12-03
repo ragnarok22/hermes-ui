@@ -1,5 +1,12 @@
 import { ArrowUp, Mic, Paperclip, Plus, Square, X, Zap } from 'lucide-react'
-import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import { useCapabilities } from '@/api/capabilities'
 import { useMocks } from '@/api/client'
 import { Button } from '@/components/ui/button'
@@ -10,10 +17,16 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import {
+  attachmentAccept,
+  attachmentError,
+  attachToPrompt,
+  type DraftAttachment,
+  type RunPrompt,
+} from '@/lib/chat-attachments'
 import { createId } from '@/lib/id'
 import { cn } from '@/lib/utils'
 import { isReasoningMode, reasoningLabels } from '@/lib/chat-copy'
-import type { Attachment, Prompt } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
 import { ChatCost } from './chat-cost'
 import { useDictation } from './dictation'
@@ -26,8 +39,40 @@ type Props = {
   estimatedCost?: number | null
   draft: string
   setDraft: Dispatch<SetStateAction<string>>
-  onSend: (prompt: Prompt) => boolean | Promise<boolean>
+  onSend: (prompt: RunPrompt) => boolean | Promise<boolean>
   onStop?: () => void
+}
+
+function useDraftAttachments() {
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([])
+  const [fileError, setFileError] = useState('')
+
+  function selectFiles({ currentTarget: input }: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(input.files ?? [])
+    input.value = ''
+    if (!files.length) return
+    const selected = [...attachments]
+    const errors: string[] = []
+    for (const file of files) {
+      const error = !useMocks && attachmentError(file, selected)
+      if (error) errors.push(`${file.name}: ${error}`)
+      else selected.push({ id: createId(), name: file.name, file })
+    }
+    setAttachments(selected)
+    const remaining = errors.length - 1
+    setFileError(
+      remaining > 0
+        ? `${errors[0]} (${remaining} more ${remaining === 1 ? 'file' : 'files'} skipped.)`
+        : (errors[0] ?? ''),
+    )
+  }
+
+  function removeAttachment(id: string) {
+    setAttachments((current) => current.filter((file) => file.id !== id))
+    setFileError('')
+  }
+
+  return { attachments, setAttachments, fileError, setFileError, selectFiles, removeAttachment }
 }
 
 export function Composer({
@@ -41,7 +86,9 @@ export function Composer({
   onSend,
   onStop,
 }: Props) {
-  const [attachments, setAttachments] = useState<Attachment[]>([])
+  const { attachments, setAttachments, fileError, setFileError, selectFiles, removeAttachment } =
+    useDraftAttachments()
+  const [submitting, setSubmitting] = useState(false)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const sending = useRef(false)
@@ -62,19 +109,31 @@ export function Composer({
     input.style.height = Math.min(input.scrollHeight, 180) + 'px'
   }, [draft])
 
-  const canSend = !busy && !blocked && (draft.trim().length > 0 || attachments.length > 0)
+  const canSend =
+    !busy && !blocked && !submitting && (draft.trim().length > 0 || attachments.length > 0)
 
   async function send() {
     if (!canSend || sending.current) return
     sending.current = true
+    setSubmitting(true)
+    setFileError('')
     try {
-      if (!(await onSend({ text: draft.trim(), mode: reasoning ? mode : undefined, attachments })))
-        return
+      const prompt: RunPrompt = {
+        text: draft.trim(),
+        mode: reasoning ? mode : undefined,
+        attachments: attachments.map(({ id, name }) => ({ id, name })),
+      }
+      if (!useMocks && attachments.length > 0)
+        prompt.input = await attachToPrompt(prompt.text, attachments)
+      if (!(await onSend(prompt))) return
       setDraft((current) => (current === draft ? '' : current))
-      setAttachments((current) => current.filter((file) => !attachments.includes(file)))
+      setAttachments([])
       if (!hero) textarea.current?.focus()
+    } catch (error) {
+      setFileError(error instanceof Error ? error.message : 'Could not send the message.')
     } finally {
       sending.current = false
+      setSubmitting(false)
     }
   }
 
@@ -105,14 +164,20 @@ export function Composer({
                 type="button"
                 variant="ghost"
                 size="icon-xs"
+                disabled={submitting}
                 aria-label={'Remove ' + file.name}
-                onClick={() => setAttachments(attachments.filter(({ id }) => id !== file.id))}
+                onClick={() => removeAttachment(file.id)}
               >
                 <X />
               </Button>
             </li>
           ))}
         </ul>
+      )}
+      {fileError && (
+        <p role="alert" className="break-words px-1 text-xs text-destructive">
+          {fileError}
+        </p>
       )}
       <textarea
         ref={textarea}
@@ -135,35 +200,28 @@ export function Composer({
         className="max-h-[180px] w-full resize-none bg-transparent py-1.5 text-base leading-normal outline-none placeholder:text-muted-foreground/75 focus-visible:outline-none"
       />
       <div className="flex items-center gap-1.5">
-        {useMocks && (
-          <>
-            <input
-              ref={fileInput}
-              type="file"
-              multiple
-              className="hidden"
-              aria-label="Select files"
-              onChange={(event) => {
-                const files = Array.from(event.target.files ?? [], (file) => ({
-                  id: createId(),
-                  name: file.name,
-                }))
-                setAttachments((current) => [...current, ...files])
-                event.target.value = ''
-              }}
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-lg"
-              className="rounded-full"
-              aria-label="Attach file"
-              onClick={() => fileInput.current?.click()}
-            >
-              <Plus className="size-[18px]" />
-            </Button>
-          </>
-        )}
+        <input
+          ref={fileInput}
+          type="file"
+          accept={useMocks ? undefined : attachmentAccept}
+          multiple
+          disabled={submitting}
+          className="hidden"
+          aria-label="Select files"
+          onChange={selectFiles}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="icon-lg"
+          className="rounded-full"
+          aria-label="Attach file"
+          title={useMocks ? 'Attach file' : 'Attach PNG, JPEG, or text files'}
+          disabled={submitting}
+          onClick={() => fileInput.current?.click()}
+        >
+          <Plus className="size-[18px]" />
+        </Button>
         {reasoning && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

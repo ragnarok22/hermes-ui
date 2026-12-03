@@ -26,10 +26,10 @@ import {
 } from '@/api/runs'
 import { readSse } from '@/api/sse'
 import type { ModelSelection } from '@/api/models'
-import type { ReasoningMode } from '@/lib/chat-copy'
+import type { RunPrompt } from '@/lib/chat-attachments'
 import { createId } from '@/lib/id'
 import { forgetRun, trackedRun, trackRun } from '@/lib/tracked-runs'
-import type { Message, ToolCall } from '@/mockup-data'
+import type { Attachment, Message, ToolCall } from '@/mockup-data'
 
 const validChoices = new Set<ApprovalChoice>(['once', 'session', 'always', 'deny'])
 const terminalStatuses = new Set(['completed', 'failed', 'interrupted', 'cancelled'])
@@ -45,6 +45,7 @@ export type RunReview = { canResolve: boolean; pending?: boolean; error?: string
 export type LiveTurn = {
   key: string
   text?: string
+  attachments?: Attachment[]
   output: string
   tools: LiveTool[]
   controls: RunControl[]
@@ -189,7 +190,7 @@ export function useRunController() {
   const [turnStore] = useState(() => createStore<Partial<Record<string, LiveTurn>>>(() => ({})))
   const active = useRef(new Map<string, ActiveRun>())
   const uncertain = useRef(
-    new Map<string, { key: string; input: string; model?: ModelSelection; mode?: ReasoningMode }>(),
+    new Map<string, { key: string; prompt: RunPrompt; model?: ModelSelection }>(),
   )
 
   useEffect(() => {
@@ -403,15 +404,21 @@ export function useRunController() {
     }
   }
 
-  async function send(id: string, text: string, model?: ModelSelection, mode?: ReasoningMode) {
+  async function send(id: string, prompt: RunPrompt, model?: ModelSelection) {
     if (active.current.has(id)) return false
     if (restore(id)) return false
+    const { text, attachments, mode, input = text } = prompt
     const prior = uncertain.current.get(id)
+    const priorInput = prior?.prompt.input ?? prior?.prompt.text
     const sameRequest =
-      prior?.input === text &&
+      prior &&
       prior.model?.model === model?.model &&
       prior.model?.provider === model?.provider &&
-      prior.mode === mode
+      prior.prompt.mode === mode &&
+      (input === priorInput ||
+        (Array.isArray(input) &&
+          Array.isArray(priorInput) &&
+          JSON.stringify(input) === JSON.stringify(priorInput)))
     const run: ActiveRun = {
       key: sameRequest ? prior.key : createId(),
       stopRequested: false,
@@ -425,6 +432,7 @@ export function useRunController() {
     setTurn(id, {
       key: run.key,
       text,
+      attachments,
       output: '',
       tools: [],
       controls: [],
@@ -438,7 +446,7 @@ export function useRunController() {
       let started: RunStatus
       for (let retry = 0; ; retry++) {
         try {
-          started = await startRun(id, text, run.key, model, signal, mode)
+          started = await startRun(id, input, run.key, model, signal, mode)
           break
         } catch (error) {
           if (!(error instanceof ApiError) || !error.retryable || retry >= 2) throw error
@@ -462,7 +470,7 @@ export function useRunController() {
     } catch (error) {
       if (!signal.aborted) {
         const retryable = error instanceof ApiError && error.retryable
-        if (retryable) uncertain.current.set(id, { key: run.key, input: text, model, mode })
+        if (retryable) uncertain.current.set(id, { key: run.key, prompt, model })
         else uncertain.current.delete(id)
         finish(id, run, 'failed', undefined, errorMessage(error))
         if (retryable) update(id, run, (turn) => ({ ...turn, admissionUncertain: true }))
@@ -540,13 +548,20 @@ export function useRunController() {
     }
   }
 
-  async function openConversation(text: string, model?: ModelSelection, mode?: ReasoningMode) {
-    const title = text.trim().replace(/\s+/g, ' ').slice(0, 55)
+  async function createConversation({ text, attachments }: RunPrompt) {
+    const title = (text.trim() || attachments[0]?.name || 'New chat')
+      .replace(/\s+/g, ' ')
+      .slice(0, 55)
     const session = await createSession(title)
     void cacheCreatedSession(query, session)
     query.setQueryData(sessionKeys.messages(session.id), [])
-    void send(session.id, text, model, mode)
     return session.id
+  }
+
+  async function openConversation(prompt: RunPrompt, model?: ModelSelection) {
+    const id = await createConversation(prompt)
+    void send(id, prompt, model)
+    return id
   }
 
   async function respond(id: string, control: RunControl, value: string) {
@@ -590,11 +605,12 @@ export function useRunController() {
 
   function retryAdmission(id: string) {
     const pending = uncertain.current.get(id)
-    if (pending) void send(id, pending.input, pending.model, pending.mode)
+    if (pending) void send(id, pending.prompt, pending.model)
   }
 
   return {
     turnStore,
+    createConversation,
     openConversation,
     send,
     stop,

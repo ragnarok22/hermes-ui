@@ -179,7 +179,7 @@ export function TasksPage() {
   const hasJobs = (useMocks ? demo.length : (jobs.data?.length ?? 0)) > 0
   const showEmpty = !hasJobs && (useMocks || jobs.isSuccess)
   const create = useMutation({
-    mutationFn: (text: string) => openConversation(text),
+    mutationFn: (text: string) => openConversation({ text, attachments: [] }),
     onSuccess: (id) => void navigate('/c/' + encodeURIComponent(id)),
   })
 

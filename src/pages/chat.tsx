@@ -21,9 +21,10 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { useRuns, useRunState, type LiveTurn } from '@/hooks/use-hermes-runs'
+import type { RunPrompt } from '@/lib/chat-attachments'
 import { suggestions } from '@/lib/chat-copy'
 import { isMeteredModel } from '@/lib/model-billing'
-import type { Message, Prompt, Session } from '@/mockup-data'
+import type { Message, Session } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
 import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
 import { conversationPageTitle, homePageTitle } from '../../shared/page-metadata.ts'
@@ -44,10 +45,24 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
   const [creating, setCreating] = useState(false)
   const model = useDemo((state) => state.defaultModel)
   const send = useDemo((state) => state.send)
-  const { openConversation } = useRuns()
+  const runs = useRuns()
+  const pendingSession = useRef<string | undefined>(undefined)
   const selection = useSelectedModel()
-  const select = useModelSelection((state) => state.select)
+  const selectModel = useModelSelection((state) => state.select)
   const navigate = useNavigate()
+
+  async function openChat(prompt: RunPrompt) {
+    if (useMocks) return send(prompt)
+    if (!prompt.attachments.length && !pendingSession.current)
+      return runs.openConversation(prompt, selection)
+    // Keep the original files and session available if the first submission is rejected.
+    const id = pendingSession.current ?? (await runs.createConversation(prompt))
+    pendingSession.current = id
+    if (!(await runs.send(id, prompt, selection))) {
+      throw new Error(runs.turnStore.getState()[id]?.error ?? 'Could not send the message.')
+    }
+    return id
+  }
 
   return (
     <>
@@ -68,11 +83,9 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
               setCreating(true)
               setError(undefined)
               try {
-                const id = useMocks
-                  ? send(prompt)
-                  : await openConversation(prompt.text, selection, prompt.mode)
+                const id = await openChat(prompt)
                 if (!id) return false
-                if (selection && !useMocks) select(selection, id)
+                if (selection && !useMocks) selectModel(selection, id)
                 void navigate('/c/' + encodeURIComponent(id))
                 return true
               } catch (cause) {
@@ -160,6 +173,11 @@ function ShareChatDetails({ id, messages }: { id: string; messages: Message[] })
 }
 
 type AssistantMessage = Extract<Message, { role: 'assistant' }>
+type UserMessage = Extract<Message, { role: 'user' }>
+
+function userMessageKey({ text, attachments }: Pick<UserMessage, 'text' | 'attachments'>) {
+  return JSON.stringify([text, attachments.map(({ name }) => name)])
+}
 
 const MessageHistory = memo(function MessageHistory({
   messages,
@@ -191,7 +209,7 @@ function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
     const answers = new Map<string, AssistantMessage>()
     for (const message of messages) {
       if (before.has(message.id)) continue
-      if (message.role === 'user') prompts.add(message.text)
+      if (message.role === 'user') prompts.add(userMessageKey(message))
       else answers.set(message.text, message)
     }
     return { prompts, answers }
@@ -199,13 +217,17 @@ function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
 
   const key = turn?.key
   const prompt = turn?.text
-  const pendingUser = useMemo<Message | undefined>(
-    () =>
-      key && prompt && !saved?.prompts.has(prompt)
-        ? { id: key + '-user', role: 'user', text: prompt, attachments: [] }
-        : undefined,
-    [key, prompt, saved],
-  )
+  const attachments = turn?.attachments
+  const pendingUser = useMemo<UserMessage | undefined>(() => {
+    if (!key || (!prompt && !attachments?.length)) return
+    const message: UserMessage = {
+      id: key + '-user',
+      role: 'user',
+      text: prompt ?? '',
+      attachments: attachments ?? [],
+    }
+    if (!saved?.prompts.has(userMessageKey(message))) return message
+  }, [key, prompt, attachments, saved])
   const answer = turn ? saved?.answers.get(turn.output) : undefined
   const tools = turn?.tools
   const seconds = Math.round(turn?.elapsed ?? 0)
@@ -265,11 +287,9 @@ function ChatThread({
       scroll.current.scrollTop = scroll.current.scrollHeight
   }, [session.messages.length, busy, turn])
 
-  function submit(prompt: Prompt) {
+  function submit(prompt: RunPrompt) {
     shouldFollow.current = true
-    return useMocks
-      ? Boolean(send(prompt, session.id))
-      : runs.send(session.id, prompt.text, model, prompt.mode)
+    return useMocks ? Boolean(send(prompt, session.id)) : runs.send(session.id, prompt, model)
   }
 
   return (
