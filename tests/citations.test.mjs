@@ -74,6 +74,24 @@ test('keeps partial markers out of streamed Markdown until they are complete', (
   assert.deepEqual(citations, [{ sources: [], unavailable: 2 }])
 })
 
+test('turns parenthesized hostname links into citations without changing ordinary links', () => {
+  const url = 'https://www.example.com/history/2026'
+  const { html, citations } = render(
+    [
+      `Steam data. ([example.com](${url} "Monthly player counts")) More context.`,
+      '',
+      `[example.com](${url}) ([View the data](${url})) ([other.example](${url}))`,
+    ].join('\n'),
+  )
+  assert.deepEqual(citations, [
+    { sources: [{ id: url, url, title: 'Monthly player counts' }], unavailable: 0 },
+  ])
+  assert.ok(html.includes('<p>Steam data. <span>Citation</span> More context.</p>'))
+  assert.ok(html.includes(`<a href="${url}">example.com</a>`))
+  assert.ok(html.includes(`(<a href="${url}">View the data</a>)`))
+  assert.ok(html.includes(`(<a href="${url}">other.example</a>)`))
+})
+
 test('resolves only the matching sources from a saved message and rejects unsafe URLs', () => {
   const marker = citation('found', 'unsafe', 'missing', 'found')
   const text = `Comparison. ${marker}`

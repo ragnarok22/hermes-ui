@@ -1,10 +1,7 @@
 import { Popover } from '@base-ui/react/popover'
 import { Button } from '@/components/ui/button'
 import type { CitationSource } from '@/lib/chat-types'
-
-function hostname(url: string) {
-  return new URL(url).hostname.replace(/^www\./, '')
-}
+import { citationHostname } from '@/lib/citations'
 
 export function InlineCitation({
   sources,
@@ -22,7 +19,7 @@ export function InlineCitation({
   }
 
   const total = sources.length + unavailable
-  const label = total === 1 ? hostname(sources[0].url) : `${total} sources`
+  const label = total === 1 ? citationHostname(sources[0].url) : `${total} sources`
 
   return (
     <Popover.Root>
@@ -43,7 +40,7 @@ export function InlineCitation({
             </Popover.Title>
             <ul className="space-y-0.5">
               {sources.map(({ id, title, url }) => {
-                const host = hostname(url)
+                const host = citationHostname(url)
                 return (
                   <li key={id}>
                     <a
