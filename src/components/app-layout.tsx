@@ -1,12 +1,13 @@
 import { Bookmark, Clock, Menu, Moon, PanelLeft, Search, Sparkles, SquarePen, Sun } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { useCapabilities } from '@/api/capabilities'
 import { useMocks } from '@/api/client'
 import { useJobs } from '@/api/jobs'
+import { getServerStatus, useServerHealth } from '@/api/server-health'
 import { useSessions, type HermesSession } from '@/api/sessions'
 import { RequestState } from '@/components/request-state'
 import { SessionActions } from '@/components/session-actions'
+import { StatusLabel } from '@/components/server-status'
 import { Button } from '@/components/ui/button'
 import { useRuns } from '@/hooks/use-hermes-runs'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -46,18 +47,23 @@ function useSidebarSessions() {
   return { sessions, loading: query.isLoading, error: query.error, retry: () => { void query.refetch() } }
 }
 
-function Sidebar({ onClose, onSearch, onNavigate }: { onClose: () => void; onSearch: (trigger: HTMLButtonElement) => void; onNavigate?: () => void }) {
+function Sidebar({ onClose, onSearch, onNavigate, health }: {
+  onClose: () => void
+  onSearch: (trigger: HTMLButtonElement) => void
+  onNavigate?: () => void
+  health: ReturnType<typeof useServerHealth>
+}) {
   const { sessions, loading, error, retry } = useSidebarSessions()
   const demoJobs = useDemo((state) => state.jobs)
   const jobs = useJobs()
   const activeJobs = (useMocks ? demoJobs : jobs.data ?? []).filter(({ enabled }) => enabled).length
   const { turns } = useRuns()
-  const capabilities = useCapabilities()
   const theme = useDemo((state) => state.theme)
   const toggleTheme = useDemo((state) => state.toggleTheme)
   const systemDark = useSyncExternalStore(subscribeToTheme, () => window.matchMedia(systemTheme).matches)
   const dark = theme ? theme === 'dark' : systemDark
-  const profile = useMocks ? mockupData.profile : { name: 'Hermes', workspace: 'Agent', status: capabilities.isLoading ? 'connecting' : capabilities.data ? 'online' : 'offline' }
+  const name = useMocks ? mockupData.profile.name : 'Hermes'
+  const status = getServerStatus(health.data, health.error)
 
   return (
     <div className="flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar px-2 pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))]">
@@ -101,12 +107,15 @@ function Sidebar({ onClose, onSearch, onNavigate }: { onClose: () => void; onSea
         })}
       </nav>
 
-      <div className="flex items-center gap-2.5 px-2.5 py-2">
-        <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-accent text-[13px] font-semibold">{profile.name[0]}</span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium">{profile.name}</div>
-          <div className="truncate text-xs text-muted-foreground">{profile.workspace} · {profile.status}</div>
-        </div>
+      <div className="flex items-center gap-1 pt-2 pr-2.5">
+        <NavLink to="/diagnostics" onClick={onNavigate} className={({ isActive }) => cn('flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-accent', isActive && 'bg-accent')}
+          aria-label={`Server diagnostics, ${status.label}`}>
+          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-[13px] font-semibold">{name[0]}</span>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-medium">{name}</div>
+            <div className="flex text-xs text-muted-foreground"><StatusLabel {...status} /></div>
+          </div>
+        </NavLink>
         <Button variant="ghost" size="icon-lg" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => toggleTheme(!dark)} className="text-muted-foreground">
           {dark ? <Sun /> : <Moon />}
         </Button>
@@ -116,6 +125,7 @@ function Sidebar({ onClose, onSearch, onNavigate }: { onClose: () => void; onSea
 }
 
 export function AppLayout() {
+  const health = useServerHealth()
   const theme = useDemo((state) => state.theme)
   const desktopOpen = useDemo((state) => state.sidebarOpen)
   const setDesktopOpen = useDemo((state) => state.setSidebarOpen)
@@ -158,7 +168,7 @@ export function AppLayout() {
     <div className="flex h-dvh overflow-hidden bg-background text-[15px]">
       {desktopOpen && (
         <aside className="hidden w-[260px] shrink-0 md:flex">
-          <Sidebar onClose={() => setDesktopOpen(false)} onSearch={openSearch} />
+          <Sidebar onClose={() => setDesktopOpen(false)} onSearch={openSearch} health={health} />
         </aside>
       )}
       <Dialog open={drawerOpen} onOpenChange={(open) => { if (!open) closeDrawer() }}>
@@ -166,7 +176,7 @@ export function AppLayout() {
           onCloseAutoFocus={(event) => { event.preventDefault(); if (!searchOpen) mobileTrigger.current?.focus() }}
           className="top-0 left-0 flex h-dvh w-[280px] max-w-[85vw] translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 ring-0">
           <DialogTitle className="sr-only">Hermes menu</DialogTitle>
-          <Sidebar onClose={closeDrawer} onNavigate={closeDrawer} onSearch={openSearch} />
+          <Sidebar onClose={closeDrawer} onNavigate={closeDrawer} onSearch={openSearch} health={health} />
         </DialogContent>
       </Dialog>
       <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
@@ -198,7 +208,7 @@ export function AppLayout() {
             <Button variant="ghost" size="icon-lg" className="hidden md:inline-flex" aria-label="Open sidebar" onClick={() => setDesktopOpen(true)}><PanelLeft className="size-5" /></Button>
           )}
         </div>
-        <Outlet />
+        <Outlet context={health} />
       </main>
     </div>
   )
