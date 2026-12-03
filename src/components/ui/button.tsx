@@ -63,5 +63,4 @@ function Button({
   )
 }
 
-// oxlint-disable-next-line react/only-export-components -- shadcn components share button variants.
-export { Button, buttonVariants }
+export { Button }

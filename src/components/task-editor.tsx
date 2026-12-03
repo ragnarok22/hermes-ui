@@ -1,11 +1,19 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, CircleHelp, X } from 'lucide-react'
-import { useId, useRef, useState } from 'react'
-import { jobsKey, saveJob, useJobDeliveryTargets, type HermesJob, type JobFields } from '@/api/jobs'
+import { ChevronRight, CircleHelp } from 'lucide-react'
+import { useId, useRef, useState, type RefObject } from 'react'
+import {
+  jobsKey,
+  needsJobDashboard,
+  saveJob,
+  useJobDeliveryTargets,
+  type HermesJob,
+  type JobFields,
+} from '@/api/jobs'
 import { modelKey, useModels } from '@/api/models'
 import { useSkills } from '@/api/skills'
 import { RequestState } from '@/components/request-state'
 import { TaskPicker } from '@/components/task-picker'
+import { TaskSkills } from '@/components/task-skills'
 import { TaskTimezone } from '@/components/task-timezone'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -15,6 +23,7 @@ import { cn } from '@/lib/utils'
 
 const fieldClass =
   'min-h-10 w-full min-w-0 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
+const localTimezone = new Intl.DateTimeFormat().resolvedOptions().timeZone
 
 function readFields(job?: HermesJob): JobFields {
   const schedule = job?.schedule
@@ -30,7 +39,7 @@ function readFields(job?: HermesJob): JobFields {
             ? `every ${schedule.minutes}m`
             : (job?.schedule_display ?? ''))),
     prompt: job?.prompt?.trim() ?? '',
-    timezone: job ? (job.timezone ?? null) : new Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timezone: job ? (job.timezone ?? null) : localTimezone,
     skills: job?.skills ?? (job?.skill ? [job.skill] : []),
     deliver: job?.deliver || 'local',
     no_agent: Boolean(job?.no_agent),
@@ -38,17 +47,6 @@ function readFields(job?: HermesJob): JobFields {
     model: job?.model ?? null,
     provider: job?.provider ?? null,
   }
-}
-
-function skillsFromText(text: string) {
-  return [
-    ...new Set(
-      text
-        .split(',')
-        .map((skill) => skill.trim())
-        .filter(Boolean),
-    ),
-  ]
 }
 
 function FieldHelp({ label, children }: { label: string; children: string }) {
@@ -72,38 +70,8 @@ function FieldHelp({ label, children }: { label: string; children: string }) {
   )
 }
 
-export function TaskEditor({
-  job,
-  onClose,
-  trigger,
-}: {
-  job?: HermesJob
-  onClose: () => void
-  trigger: HTMLButtonElement | null
-}) {
-  const [initial] = useState(() => readFields(job))
-  const [draft, setDraft] = useState(initial)
-  const dialogRef = useRef<HTMLDivElement>(null)
-  const scheduleId = useId()
-  const scriptModeId = useId()
-  const targets = useJobDeliveryTargets()
-  const advanced = targets.data !== undefined
+function prepareTaskEdit(draft: JobFields, initial: JobFields, editing: boolean) {
   const scriptOnly = Boolean(draft.no_agent)
-  const installed = useSkills(!scriptOnly)
-  const models = useModels(advanced && !scriptOnly)
-  const query = useQueryClient()
-  const submit = useMutation({
-    mutationFn: (fields: Partial<JobFields>) => saveJob(fields, job?.id),
-    onSuccess: () => {
-      void query.invalidateQueries({ queryKey: jobsKey })
-      onClose()
-    },
-  })
-
-  function set<K extends keyof JobFields>(field: K, value: JobFields[K]) {
-    setDraft((current) => ({ ...current, [field]: value }))
-  }
-
   const name = draft.name.trim()
   const schedule = draft.schedule.trim()
   const deliver = draft.deliver.trim() || 'local'
@@ -125,12 +93,12 @@ export function TaskEditor({
       fields.no_agent = false
       fields.script = null
     }
-    if (job || draft.model) {
+    if (editing || draft.model) {
       fields.model = draft.model
       fields.provider = draft.provider
     }
   }
-  const changes = job
+  const changes = editing
     ? Object.fromEntries(
         Object.entries(fields).filter(
           ([key, value]) =>
@@ -138,15 +106,14 @@ export function TaskEditor({
         ),
       )
     : fields
-  const needsDashboard = ['no_agent', 'script', 'model', 'provider'].some((key) =>
-    Object.hasOwn(changes, key),
-  )
   const needsScript = scriptOnly && !script && (!initial.no_agent || 'script' in changes)
   const needsPrompt =
     !scriptOnly &&
     !fields.prompt &&
     !skills.length &&
-    (!job || initial.no_agent || (!initial.script && ('prompt' in changes || 'skills' in changes)))
+    (!editing ||
+      initial.no_agent ||
+      (!initial.script && ('prompt' in changes || 'skills' in changes)))
   const invalidScriptDelivery =
     scriptOnly &&
     (!initial.no_agent || 'deliver' in changes) &&
@@ -154,32 +121,163 @@ export function TaskEditor({
       const [destination] = target.trim().toLowerCase().split(':')
       return destination === 'inbox' || destination === 'bot-chat'
     })
-  const canSave =
+  const valid =
     Boolean(name && schedule && Object.keys(changes).length) &&
-    !(submit.isPending || needsScript || needsPrompt || invalidScriptDelivery) &&
-    (!needsDashboard || advanced)
+    !(needsScript || needsPrompt || invalidScriptDelivery)
+  return { changes, deliver, invalidScriptDelivery, valid }
+}
 
-  const selectedModel = draft.model
-  const currentModel = selectedModel
-    ? modelKey({ provider: draft.provider ?? '', model: selectedModel })
-    : ''
-  const modelOptions = [
-    { value: '', label: 'Hermes default' },
+type TaskModelSelection = { model: string | null; provider: string | null }
+type TaskModelOption = TaskModelSelection & { value: string; label: string; detail?: string }
+
+function TaskModelPicker({
+  model,
+  provider,
+  container,
+  onSelect,
+}: TaskModelSelection & {
+  container: RefObject<HTMLElement | null>
+  onSelect: (selection: TaskModelSelection) => void
+}) {
+  const models = useModels()
+  const current = model ? modelKey({ provider: provider ?? '', model }) : ''
+  const options: TaskModelOption[] = [
+    { value: '', label: 'Hermes default', model: null, provider: null },
     ...(models.data?.providers ?? []).flatMap(({ slug, name, models }) =>
       models.map((model) => ({
         value: modelKey({ provider: slug, model }),
         label: model,
         detail: name,
+        model,
+        provider: slug,
       })),
     ),
   ]
-  if (selectedModel && !modelOptions.some(({ value }) => value === currentModel)) {
-    modelOptions.push({
-      value: currentModel,
-      label: selectedModel,
-      detail: draft.provider ?? undefined,
+  if (model && !options.some(({ value }) => value === current)) {
+    options.push({
+      value: current,
+      label: model,
+      detail: provider ?? undefined,
+      model,
+      provider,
     })
   }
+
+  return (
+    <TaskPicker
+      label="Model"
+      container={container}
+      value={current}
+      options={options}
+      onSelect={(value) => {
+        const option = options.find((option) => option.value === value)
+        if (option) onSelect({ model: option.model, provider: option.provider })
+      }}
+    />
+  )
+}
+
+function TaskAdvancedSettings({
+  available,
+  initial,
+  draft,
+  container,
+  onScriptModeChange,
+  onModelSelect,
+}: {
+  available: boolean
+  initial: JobFields
+  draft: JobFields
+  container: RefObject<HTMLElement | null>
+  onScriptModeChange: (enabled: boolean) => void
+  onModelSelect: (selection: TaskModelSelection) => void
+}) {
+  const scriptModeId = useId()
+  if (!available && !draft.model) return null
+
+  return (
+    <details
+      className="group border-t pt-2"
+      open={Boolean(initial.no_agent || initial.model) || undefined}
+    >
+      <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-md py-1.5 text-sm text-muted-foreground focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight aria-hidden="true" className="size-4 group-open:rotate-90" />
+        Advanced
+      </summary>
+      <div className="mt-2 grid gap-3">
+        {available && (
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-1">
+              <label htmlFor={scriptModeId} className="font-medium">
+                Script only
+              </label>
+              <FieldHelp label="Script-only tasks">
+                Use a file from this profile’s scripts directory. No model is called.
+              </FieldHelp>
+            </div>
+            <Switch
+              id={scriptModeId}
+              checked={Boolean(draft.no_agent)}
+              onCheckedChange={onScriptModeChange}
+            />
+          </div>
+        )}
+        {!draft.no_agent && (
+          <div className="grid min-w-0 gap-1.5 font-medium">
+            <span>Model</span>
+            {available ? (
+              <TaskModelPicker
+                container={container}
+                model={draft.model ?? null}
+                provider={draft.provider ?? null}
+                onSelect={onModelSelect}
+              />
+            ) : (
+              <p className="font-normal wrap-anywhere text-muted-foreground">{draft.model}</p>
+            )}
+          </div>
+        )}
+      </div>
+    </details>
+  )
+}
+
+export function TaskEditor({
+  job,
+  onClose,
+  trigger,
+}: {
+  job?: HermesJob
+  onClose: () => void
+  trigger: HTMLButtonElement | null
+}) {
+  const [initial] = useState(() => readFields(job))
+  const [draft, setDraft] = useState(initial)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const scheduleId = useId()
+  const targets = useJobDeliveryTargets()
+  const advanced = targets.data !== undefined
+  const scriptOnly = Boolean(draft.no_agent)
+  const installed = useSkills(!scriptOnly)
+  const query = useQueryClient()
+  const submit = useMutation({
+    mutationFn: (fields: Partial<JobFields>) => saveJob(fields, job?.id),
+    onSuccess: () => {
+      void query.invalidateQueries({ queryKey: jobsKey })
+      onClose()
+    },
+  })
+
+  function set<K extends keyof JobFields>(field: K, value: JobFields[K]) {
+    setDraft((current) => ({ ...current, [field]: value }))
+  }
+
+  const { changes, deliver, invalidScriptDelivery, valid } = prepareTaskEdit(
+    draft,
+    initial,
+    Boolean(job),
+  )
+  const canSave = valid && !submit.isPending && (advanced || !needsJobDashboard(changes))
   const deliveryOptions = [
     { value: 'local', label: 'Local only' },
     ...(targets.data ?? [])
@@ -189,9 +287,6 @@ export function TaskEditor({
       )
       .map(({ id, name }) => ({ value: id, label: name })),
   ]
-  const skillOptions = (installed.data ?? [])
-    .filter(({ name }) => !skills.includes(name))
-    .map(({ name }) => ({ value: name, label: name }))
 
   return (
     <Dialog
@@ -296,48 +391,12 @@ export function TaskEditor({
                 {!scriptOnly && (
                   <div className="grid min-w-0 gap-1.5">
                     <span className="flex min-h-6 items-center font-medium">Skills</span>
-                    <TaskPicker
-                      label="Skills"
+                    <TaskSkills
                       container={dialogRef}
-                      placeholder="Add skills"
-                      options={skillOptions}
-                      onSelect={(value) =>
-                        set('skills', [...new Set([...skills, ...skillsFromText(value)])])
-                      }
-                      allowCustom
+                      value={draft.skills}
+                      installed={(installed.data ?? []).map(({ name }) => name)}
+                      onChange={(selection) => set('skills', selection)}
                     />
-                    {skills.length > 0 && (
-                      <ul
-                        aria-label="Selected skills in load order"
-                        className="flex flex-wrap gap-1.5"
-                      >
-                        {skills.map((skill) => (
-                          <li
-                            key={skill}
-                            className="flex min-w-0 max-w-full items-center rounded-md bg-muted pl-2 text-xs"
-                          >
-                            <span className="truncate" title={skill}>
-                              {skill}
-                            </span>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              aria-label={`Remove ${skill}`}
-                              className="hover:bg-background/70"
-                              onClick={() =>
-                                set(
-                                  'skills',
-                                  skills.filter((name) => name !== skill),
-                                )
-                              }
-                            >
-                              <X aria-hidden="true" className="size-3" />
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
                   </div>
                 )}
                 <div className="grid min-w-0 gap-1.5 font-medium">
@@ -363,60 +422,14 @@ export function TaskEditor({
                   )}
                 </div>
               </div>
-              {(advanced || selectedModel) && (
-                <details
-                  className="group border-t pt-2"
-                  open={Boolean(initial.no_agent || initial.model) || undefined}
-                >
-                  <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-md py-1.5 text-sm text-muted-foreground focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                    <ChevronRight aria-hidden="true" className="size-4 group-open:rotate-90" />
-                    Advanced
-                  </summary>
-                  <div className="mt-2 grid gap-3">
-                    {advanced && (
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-1">
-                          <label htmlFor={scriptModeId} className="font-medium">
-                            Script only
-                          </label>
-                          <FieldHelp label="Script-only tasks">
-                            Use a file from this profile’s scripts directory. No model is called.
-                          </FieldHelp>
-                        </div>
-                        <Switch
-                          id={scriptModeId}
-                          checked={scriptOnly}
-                          onCheckedChange={(checked) => set('no_agent', checked)}
-                        />
-                      </div>
-                    )}
-                    {!scriptOnly && (
-                      <div className="grid min-w-0 gap-1.5 font-medium">
-                        <span>Model</span>
-                        {advanced ? (
-                          <TaskPicker
-                            label="Model"
-                            container={dialogRef}
-                            value={currentModel}
-                            options={modelOptions}
-                            onSelect={(value) => {
-                              const [provider, model] = JSON.parse(value || '[null,null]') as [
-                                string | null,
-                                string | null,
-                              ]
-                              setDraft((current) => ({ ...current, model, provider }))
-                            }}
-                          />
-                        ) : (
-                          <p className="font-normal wrap-anywhere text-muted-foreground">
-                            {selectedModel}
-                          </p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </details>
-              )}
+              <TaskAdvancedSettings
+                available={advanced}
+                initial={initial}
+                draft={draft}
+                container={dialogRef}
+                onScriptModeChange={(enabled) => set('no_agent', enabled)}
+                onModelSelect={(selection) => setDraft((current) => ({ ...current, ...selection }))}
+              />
             </fieldset>
             <RequestState error={submit.error} />
             <div className="flex justify-end gap-2">

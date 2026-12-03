@@ -75,12 +75,13 @@ export function useJobDeliveryTargets() {
   })
 }
 
+// The gateway reads these fields but silently drops them from mixed writes.
+export function needsJobDashboard(fields: Partial<JobFields>) {
+  return ['no_agent', 'script', 'model', 'provider'].some((key) => Object.hasOwn(fields, key))
+}
+
 export function saveJob(fields: Partial<JobFields>, id?: string) {
-  // The gateway reads these fields but silently drops them from mixed writes.
-  const needsDashboard = ['no_agent', 'script', 'model', 'provider'].some((key) =>
-    Object.hasOwn(fields, key),
-  )
-  if (needsDashboard) {
+  if (needsJobDashboard(fields)) {
     if (!id) return request<HermesJob>(dashboardJobsPath, json('POST', fields))
     return request<HermesJob>(`${dashboardJobsPath}/${encodeURIComponent(id)}`, json('PUT', fields))
   }

@@ -25,6 +25,7 @@ const regions = [
   'Atlantic',
   'Indian',
   'Antarctica',
+  'Arctic',
   '',
 ]
 
@@ -48,6 +49,17 @@ const popularZones = [
   'Asia/Seoul',
   'Australia/Sydney',
 ]
+
+const zoneFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function zoneOffset(zone: string, date: Date) {
+  let formatter = zoneFormatters.get(zone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en', { timeZone: zone, timeZoneName: 'shortOffset' })
+    zoneFormatters.set(zone, formatter)
+  }
+  return formatter.formatToParts(date).find(({ type }) => type === 'timeZoneName')?.value
+}
 
 function searchText(value: string) {
   return value
@@ -76,9 +88,7 @@ function timezoneGroups(current: string | null): Region[] {
       value === 'America/Sao_Paulo' ? 'São Paulo' : (parts.at(-1) ?? value).replaceAll('_', ' ')
     let label = value
     try {
-      const offset = new Intl.DateTimeFormat('en', { timeZone: value, timeZoneName: 'shortOffset' })
-        .formatToParts(now)
-        .find(({ type }) => type === 'timeZoneName')?.value
+      const offset = zoneOffset(value, now)
       label = offset ? `(${offset === 'GMT' ? 'GMT+0' : offset}) ${city}` : city
     } catch {
       // Preserve a saved IANA name even if this browser cannot format it.
@@ -129,11 +139,7 @@ export function TaskTimezone({
               {group.value && <ComboboxLabel className="px-3 py-2">{group.value}</ComboboxLabel>}
               <ComboboxCollection>
                 {(zone: Zone) => (
-                  <ComboboxItem
-                    key={zone.value}
-                    value={zone}
-                    className="mx-1 min-h-9 w-[calc(100%-0.5rem)] pl-2"
-                  >
+                  <ComboboxItem key={zone.value} value={zone} className="mx-1 min-h-9 w-auto pl-2">
                     {zone.label}
                   </ComboboxItem>
                 )}

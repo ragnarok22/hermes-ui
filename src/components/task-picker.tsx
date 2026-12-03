@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react'
+import type { RefObject } from 'react'
 import {
   Combobox,
   ComboboxContent,
@@ -13,33 +13,22 @@ type Option = { value: string; label: string; detail?: string }
 export function TaskPicker({
   label,
   value,
-  placeholder,
   options,
   onSelect,
-  allowCustom = false,
   container,
 }: {
   label: string
   value?: string
-  placeholder?: string
   options: Option[]
   onSelect: (value: string) => void
-  allowCustom?: boolean
   container: RefObject<HTMLElement | null>
 }) {
-  const [search, setSearch] = useState('')
   const selected =
     options.find((option) => option.value === value) ??
     (value === undefined ? null : { value, label: value })
-  const custom = search.trim()
-  const items =
-    allowCustom && custom && !options.some((option) => option.value === custom)
-      ? [...options, { value: custom, label: `Use “${custom}”` }]
-      : options
-
   return (
     <Combobox<Option>
-      items={items}
+      items={options}
       value={selected}
       isItemEqualToValue={(item, selection) => item.value === selection.value}
       filter={(item, query) =>
@@ -48,17 +37,11 @@ export function TaskPicker({
           .includes(query.trim().toLowerCase())
       }
       autoHighlight
-      onInputValueChange={(text, { reason }) => {
-        if (allowCustom) setSearch(reason === 'input-change' ? text : '')
-      }}
-      onOpenChange={(open) => {
-        if (!open && allowCustom) setSearch('')
-      }}
       onValueChange={(option) => {
         if (option) onSelect(option.value)
       }}
     >
-      <ComboboxInput aria-label={label} placeholder={placeholder} className="h-10" />
+      <ComboboxInput aria-label={label} className="h-10" />
       <ComboboxContent container={container} className="min-w-(--anchor-width)">
         <ComboboxEmpty>No matches.</ComboboxEmpty>
         <ComboboxList>

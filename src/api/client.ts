@@ -26,21 +26,30 @@ export async function hermesFetch(path: `/${string}`, init: RequestInit = {}) {
     if (init.signal?.aborted) throw error
     throw new ApiError('Could not connect to Hermes.', 0)
   }
-  if (response.ok) return response
-
-  const body: unknown = await response.json().catch(() => undefined)
-  const details = isRecord(body) ? (body.error ?? body.detail) : undefined
-  const message =
-    typeof details === 'string' ? details : isRecord(details) ? details.message : undefined
-  const code = isRecord(details) && typeof details.code === 'string' ? details.code : undefined
-  if (response.status === 401) throw new ApiError('Hermes rejected the server API key.', 401, code)
-  if (response.status === 404)
-    throw new ApiError('The resource or endpoint is unavailable on this Hermes server.', 404, code)
-  throw new ApiError(
-    typeof message === 'string' ? message : `Hermes returned HTTP ${response.status}.`,
-    response.status,
-    code,
-  )
+  if (!response.ok) {
+    const body: unknown = await response.json().catch((error: unknown) => {
+      if (init.signal?.aborted) throw error
+      return undefined
+    })
+    const details = isRecord(body) ? (body.error ?? body.detail) : undefined
+    const message =
+      typeof details === 'string' ? details : isRecord(details) ? details.message : undefined
+    const code = isRecord(details) && typeof details.code === 'string' ? details.code : undefined
+    if (response.status === 401)
+      throw new ApiError('Hermes rejected the server API key.', 401, code)
+    if (response.status === 404)
+      throw new ApiError(
+        'The resource or endpoint is unavailable on this Hermes server.',
+        404,
+        code,
+      )
+    throw new ApiError(
+      typeof message === 'string' ? message : `Hermes returned HTTP ${response.status}.`,
+      response.status,
+      code,
+    )
+  }
+  return response
 }
 
 export async function request<T>(path: `/${string}`, init: RequestInit = {}): Promise<T> {

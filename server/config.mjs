@@ -69,9 +69,14 @@ export function configure() {
   const port = Number(process.env.PORT ?? 8080)
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error('PORT must be an integer between 1 and 65535.')
-  const publicOrigin = process.env.PUBLIC_ORIGIN
-    ? new URL(process.env.PUBLIC_ORIGIN).origin
-    : undefined
+  let publicOrigin
+  if (process.env.PUBLIC_ORIGIN) {
+    const parsed = URL.parse(process.env.PUBLIC_ORIGIN)
+    if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) {
+      throw new Error('PUBLIC_ORIGIN must be a valid HTTP(S) URL.')
+    }
+    publicOrigin = parsed.origin
+  }
   const trustedProxyIps = new Set()
   for (const entry of (process.env.TRUSTED_PROXY_IPS ?? '').split(',')) {
     if (!entry.trim()) continue

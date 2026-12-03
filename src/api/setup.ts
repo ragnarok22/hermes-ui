@@ -63,15 +63,21 @@ export async function setupRequest<T>(
     cache: 'no-store',
     signal,
   })
-  if (response.ok) return response.json()
-
-  const data = await response.json().catch(() => null)
-  const code = data?.code as ErrorCode | undefined
-  if (!code || !Object.hasOwn(errors, code)) throw new Error('Hermes UI could not complete setup.')
-  if (code === 'invalid_key' || code === 'key_rejected') throw new SetupError(code, 'key')
-  if (code === 'invalid_url' || code === 'gateway_unreachable' || code === 'gateway_timeout')
-    throw new SetupError(code, 'url')
-  throw new SetupError(code)
+  if (!response.ok) {
+    const data: unknown = await response.json().catch((error: unknown) => {
+      if (signal.aborted) throw error
+      return undefined
+    })
+    const code = isRecord(data) ? data.code : undefined
+    if (typeof code !== 'string' || !Object.hasOwn(errors, code)) {
+      throw new Error('Hermes UI could not complete setup.')
+    }
+    if (code === 'invalid_key' || code === 'key_rejected') throw new SetupError(code, 'key')
+    if (code === 'invalid_url' || code === 'gateway_unreachable' || code === 'gateway_timeout')
+      throw new SetupError(code, 'url')
+    throw new SetupError(code as ErrorCode)
+  }
+  return response.json()
 }
 
 export async function readConnectionInfo(

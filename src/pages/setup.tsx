@@ -70,6 +70,164 @@ function FieldError({ id, children }: { id?: string; children: string }) {
   )
 }
 
+const fieldBox = (invalid: boolean) =>
+  cn(
+    'flex h-12 items-center gap-2.5 rounded-[14px] border bg-background focus-within:border-ring',
+    invalid && 'border-destructive',
+  )
+
+function SetupAddress({
+  value,
+  url,
+  error,
+  onChange,
+}: {
+  value: string
+  url: string
+  error: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor="hermes-url" className="text-sm font-medium">
+        Hermes address
+      </label>
+      <div className={cn(fieldBox(Boolean(error)), 'px-3.5')}>
+        <Globe aria-hidden="true" size={18} className="shrink-0 text-muted-foreground" />
+        <input
+          id="hermes-url"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          autoComplete="url"
+          spellCheck={false}
+          placeholder="192.168.1.20:8642"
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? 'hermes-url-error' : 'hermes-url-help'}
+          className="min-w-0 flex-1 bg-transparent font-mono outline-none placeholder:text-muted-foreground"
+        />
+      </div>
+      {error ? (
+        <FieldError id="hermes-url-error">{error}</FieldError>
+      ) : (
+        <p
+          id="hermes-url-help"
+          className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]"
+        >
+          {url
+            ? `Will connect to ${url}`
+            : 'You can use an IP address or domain name. Hermes uses port 8642 by default.'}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        {presets.map(({ label, value }) => (
+          <Button
+            key={value}
+            type="button"
+            size="sm"
+            variant="outline"
+            className="rounded-full"
+            onClick={() => onChange(value)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function SetupProgress({
+  step,
+  url,
+  onCancel,
+}: {
+  step: number
+  url: string
+  onCancel: () => void
+}) {
+  const steps = [
+    `Looking for Hermes at ${url || 'the configured address'}`,
+    'Checking the API key',
+    'Loading the model and skills',
+  ]
+
+  return (
+    <div className="grid gap-4">
+      <ol aria-live="polite" className="divide-y rounded-2xl border px-[18px] py-1.5">
+        {steps.map((label, index) => (
+          <li
+            key={label}
+            aria-current={index === step ? 'step' : undefined}
+            className="flex items-center gap-3 py-3"
+          >
+            <span
+              className={cn(
+                'grid size-[22px] shrink-0 place-items-center rounded-full border-2',
+                index < step
+                  ? 'border-success bg-success text-background'
+                  : index === step
+                    ? 'border-foreground'
+                    : 'border-border',
+              )}
+            >
+              {index < step && <Check aria-hidden="true" size={13} strokeWidth={3} />}
+              {index === step && (
+                <span className="size-2 rounded-full bg-foreground motion-safe:animate-pulse" />
+              )}
+            </span>
+            <span
+              className={cn(
+                'min-w-0 flex-1 text-sm [overflow-wrap:anywhere]',
+                index > step && 'text-muted-foreground',
+              )}
+            >
+              {label}
+              {index < step && <span className="sr-only"> complete</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {step < 2 && (
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onCancel}
+          className="justify-self-center rounded-full"
+        >
+          Cancel
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function SetupSummary({ info, onConfigured }: { info: ConnectionInfo; onConfigured: () => void }) {
+  const details = [
+    ['Address', info.url],
+    ['Model', info.model],
+    ['Skills', info.skills],
+  ]
+
+  return (
+    <div className="grid gap-[18px]">
+      <dl className="divide-y rounded-2xl border px-[18px] py-1">
+        {details.map(
+          ([label, value]) =>
+            value !== undefined && (
+              <div key={label} className="flex justify-between gap-4 py-3 text-sm">
+                <dt className="text-muted-foreground">{label}</dt>
+                <dd className="text-right [overflow-wrap:anywhere]">{value}</dd>
+              </div>
+            ),
+        )}
+      </dl>
+      <Button onClick={onConfigured} className="h-12 rounded-full text-[15px]">
+        Start chatting
+      </Button>
+    </div>
+  )
+}
+
 function SetupForm({
   setup,
   token,
@@ -143,17 +301,6 @@ function SetupForm({
     setStep(undefined)
   }
 
-  const fieldBox = (invalid: boolean) =>
-    cn(
-      'flex h-12 items-center gap-2.5 rounded-[14px] border bg-background focus-within:border-ring',
-      invalid && 'border-destructive',
-    )
-  const steps = [
-    `Looking for Hermes at ${url || 'the configured address'}`,
-    'Checking the API key',
-    'Loading the model and skills',
-  ]
-
   return (
     <SetupFrame done={Boolean(info)}>
       {step === undefined && !info && (
@@ -163,57 +310,15 @@ function SetupForm({
           className="flex flex-col gap-[22px]"
         >
           {setup.needsUrl && (
-            <div className="flex flex-col gap-2">
-              <label htmlFor="hermes-url" className="text-sm font-medium">
-                Hermes address
-              </label>
-              <div className={cn(fieldBox(Boolean(urlError)), 'px-3.5')}>
-                <Globe aria-hidden="true" size={18} className="shrink-0 text-muted-foreground" />
-                <input
-                  id="hermes-url"
-                  value={rawUrl}
-                  onChange={(event) => {
-                    setRawUrl(event.target.value)
-                    setUrlError('')
-                  }}
-                  autoComplete="url"
-                  spellCheck={false}
-                  placeholder="192.168.1.20:8642"
-                  aria-invalid={Boolean(urlError)}
-                  aria-describedby={urlError ? 'hermes-url-error' : 'hermes-url-help'}
-                  className="min-w-0 flex-1 bg-transparent font-mono outline-none placeholder:text-muted-foreground"
-                />
-              </div>
-              {urlError ? (
-                <FieldError id="hermes-url-error">{urlError}</FieldError>
-              ) : (
-                <p
-                  id="hermes-url-help"
-                  className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]"
-                >
-                  {url
-                    ? `Will connect to ${url}`
-                    : 'You can use an IP address or domain name. Hermes uses port 8642 by default.'}
-                </p>
-              )}
-              <div className="flex flex-wrap gap-1.5">
-                {presets.map(({ label, value }) => (
-                  <Button
-                    key={value}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="rounded-full"
-                    onClick={() => {
-                      setRawUrl(value)
-                      setUrlError('')
-                    }}
-                  >
-                    {label}
-                  </Button>
-                ))}
-              </div>
-            </div>
+            <SetupAddress
+              value={rawUrl}
+              url={url}
+              error={urlError}
+              onChange={(value) => {
+                setRawUrl(value)
+                setUrlError('')
+              }}
+            />
           )}
 
           {setup.needsKey && (
@@ -276,77 +381,8 @@ function SetupForm({
         </form>
       )}
 
-      {step !== undefined && (
-        <div className="grid gap-4">
-          <ol aria-live="polite" className="divide-y rounded-2xl border px-[18px] py-1.5">
-            {steps.map((label, index) => (
-              <li
-                key={label}
-                aria-current={index === step ? 'step' : undefined}
-                className="flex items-center gap-3 py-3"
-              >
-                <span
-                  className={cn(
-                    'grid size-[22px] shrink-0 place-items-center rounded-full border-2',
-                    index < step
-                      ? 'border-success bg-success text-background'
-                      : index === step
-                        ? 'border-foreground'
-                        : 'border-border',
-                  )}
-                >
-                  {index < step && <Check aria-hidden="true" size={13} strokeWidth={3} />}
-                  {index === step && (
-                    <span className="size-2 rounded-full bg-foreground motion-safe:animate-pulse" />
-                  )}
-                </span>
-                <span
-                  className={cn(
-                    'min-w-0 flex-1 text-sm [overflow-wrap:anywhere]',
-                    index > step && 'text-muted-foreground',
-                  )}
-                >
-                  {label}
-                  {index < step && <span className="sr-only"> complete</span>}
-                </span>
-              </li>
-            ))}
-          </ol>
-          {step < 2 && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={cancel}
-              className="justify-self-center rounded-full"
-            >
-              Cancel
-            </Button>
-          )}
-        </div>
-      )}
-
-      {info && (
-        <div className="grid gap-[18px]">
-          <dl className="divide-y rounded-2xl border px-[18px] py-1">
-            {[
-              ['Address', info.url],
-              ['Model', info.model],
-              ['Skills', info.skills],
-            ].map(
-              ([label, value]) =>
-                value !== undefined && (
-                  <div key={label} className="flex justify-between gap-4 py-3 text-sm">
-                    <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="text-right [overflow-wrap:anywhere]">{value}</dd>
-                  </div>
-                ),
-            )}
-          </dl>
-          <Button onClick={onConfigured} className="h-12 rounded-full text-[15px]">
-            Start chatting
-          </Button>
-        </div>
-      )}
+      {step !== undefined && <SetupProgress step={step} url={url} onCancel={cancel} />}
+      {info && <SetupSummary info={info} onConfigured={onConfigured} />}
     </SetupFrame>
   )
 }
