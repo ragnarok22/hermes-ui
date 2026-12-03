@@ -87,6 +87,76 @@ function useSessionHistory() {
   return { head, older, hasMore }
 }
 
+function SidebarNavigation({
+  collapsed,
+  onNavigate,
+  onSearch,
+}: {
+  collapsed?: boolean
+  onNavigate?: () => void
+  onSearch: (trigger: HTMLButtonElement) => void
+}) {
+  const demoJobs = useDemo((state) => state.jobs)
+  const jobs = useJobs()
+  const activeJobs = (useMocks ? demoJobs : (jobs.data ?? [])).filter(
+    ({ enabled }) => enabled,
+  ).length
+
+  return (
+    <nav aria-label="Main navigation" className="flex flex-col gap-0.5">
+      <NavLink
+        end
+        to="/"
+        onClick={onNavigate}
+        className={activeNav}
+        title={collapsed ? 'New chat' : undefined}
+      >
+        <SquarePen aria-hidden="true" size={18} />
+        <span className={cn('truncate', sidebarLabelClasses)}>New chat</span>
+      </NavLink>
+      <button
+        type="button"
+        onClick={(event) => onSearch(event.currentTarget)}
+        className={cn(sidebarNavClasses, 'text-left')}
+        title={collapsed ? 'Search chats' : undefined}
+      >
+        <Search aria-hidden="true" size={18} />
+        <span className={cn('truncate', sidebarLabelClasses)}>Search chats</span>
+      </button>
+      <NavLink
+        to="/skills"
+        onClick={onNavigate}
+        className={activeNav}
+        title={collapsed ? 'Skills' : undefined}
+      >
+        <Sparkles aria-hidden="true" size={18} />
+        <span className={cn('truncate', sidebarLabelClasses)}>Skills</span>
+      </NavLink>
+      <NavLink
+        to="/memory"
+        onClick={onNavigate}
+        className={activeNav}
+        title={collapsed ? 'Memory' : undefined}
+      >
+        <Bookmark aria-hidden="true" size={18} />
+        <span className={cn('truncate', sidebarLabelClasses)}>Memory</span>
+      </NavLink>
+      <NavLink
+        to="/tasks"
+        onClick={onNavigate}
+        className={activeNav}
+        title={collapsed ? 'Scheduled tasks' : undefined}
+      >
+        <Clock aria-hidden="true" size={18} />
+        <span className={cn('flex-1 truncate', sidebarLabelClasses)}>Scheduled tasks</span>
+        <span className={cn('text-xs text-muted-foreground', sidebarLabelClasses)}>
+          {activeJobs}
+        </span>
+      </NavLink>
+    </nav>
+  )
+}
+
 function SidebarContent({
   collapsed,
   onToggle,
@@ -125,11 +195,6 @@ function SidebarContent({
   const sessions = useMocks ? demo : history.sessions
   const moreRecent = hasMore && !history.reachedCutoff
   const loadOlder = () => void older.fetchNextPage({ cancelRefetch: false })
-  const demoJobs = useDemo((state) => state.jobs)
-  const jobs = useJobs()
-  const activeJobs = (useMocks ? demoJobs : (jobs.data ?? [])).filter(
-    ({ enabled }) => enabled,
-  ).length
   const theme = useDemo((state) => state.theme)
   const toggleTheme = useDemo((state) => state.toggleTheme)
   const systemDark = useSyncExternalStore(
@@ -143,6 +208,7 @@ function SidebarContent({
   const toggleLabel =
     collapsed === undefined ? 'Close sidebar' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'
   const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
+  const diagnosticsLabel = `Server diagnostics, ${status.label}`
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar px-2 pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))] [scrollbar-width:none]">
@@ -174,57 +240,7 @@ function SidebarContent({
         </Button>
       </div>
 
-      <nav aria-label="Main navigation" className="flex flex-col gap-0.5">
-        <NavLink
-          end
-          to="/"
-          onClick={onNavigate}
-          className={activeNav}
-          title={collapsed ? 'New chat' : undefined}
-        >
-          <SquarePen aria-hidden="true" size={18} />
-          <span className={cn('truncate', sidebarLabelClasses)}>New chat</span>
-        </NavLink>
-        <button
-          type="button"
-          onClick={(event) => onSearch(event.currentTarget)}
-          className={cn(sidebarNavClasses, 'text-left')}
-          title={collapsed ? 'Search chats' : undefined}
-        >
-          <Search aria-hidden="true" size={18} />
-          <span className={cn('truncate', sidebarLabelClasses)}>Search chats</span>
-        </button>
-        <NavLink
-          to="/skills"
-          onClick={onNavigate}
-          className={activeNav}
-          title={collapsed ? 'Skills' : undefined}
-        >
-          <Sparkles aria-hidden="true" size={18} />
-          <span className={cn('truncate', sidebarLabelClasses)}>Skills</span>
-        </NavLink>
-        <NavLink
-          to="/memory"
-          onClick={onNavigate}
-          className={activeNav}
-          title={collapsed ? 'Memory' : undefined}
-        >
-          <Bookmark aria-hidden="true" size={18} />
-          <span className={cn('truncate', sidebarLabelClasses)}>Memory</span>
-        </NavLink>
-        <NavLink
-          to="/tasks"
-          onClick={onNavigate}
-          className={activeNav}
-          title={collapsed ? 'Scheduled tasks' : undefined}
-        >
-          <Clock aria-hidden="true" size={18} />
-          <span className={cn('flex-1 truncate', sidebarLabelClasses)}>Scheduled tasks</span>
-          <span className={cn('text-xs text-muted-foreground', sidebarLabelClasses)}>
-            {activeJobs}
-          </span>
-        </NavLink>
-      </nav>
+      <SidebarNavigation collapsed={collapsed} onNavigate={onNavigate} onSearch={onSearch} />
 
       <nav
         aria-label="Chat history"
@@ -334,8 +350,8 @@ function SidebarContent({
               isActive && 'bg-accent',
             )
           }
-          aria-label={`Server diagnostics, ${status.label}`}
-          title={collapsed ? `Server diagnostics, ${status.label}` : undefined}
+          aria-label={diagnosticsLabel}
+          title={diagnosticsLabel}
         >
           <span
             aria-hidden="true"
@@ -354,7 +370,7 @@ function SidebarContent({
           variant="ghost"
           size="icon-lg"
           aria-label={themeLabel}
-          title={collapsed ? themeLabel : undefined}
+          title={themeLabel}
           onClick={() => toggleTheme(!dark)}
           className="absolute right-2.5 bottom-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
         >
