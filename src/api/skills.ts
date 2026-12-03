@@ -55,9 +55,9 @@ export async function installSkill(identifier: string) {
     )
     if (!status.running) {
       if (status.exit_code === 0) return
-      throw new Error('Hermes no pudo instalar la skill. Revisa el resultado en el Dashboard.')
+      throw new Error('Hermes could not install the skill. Check the result in the Dashboard.')
     }
     await new Promise<void>((resolve) => setTimeout(resolve, 1000))
   }
-  throw new Error('La instalación sigue en curso o requiere verificación en el Dashboard.')
+  throw new Error('Check the Dashboard for the skill installation status.')
 }

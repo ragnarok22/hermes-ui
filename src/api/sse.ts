@@ -7,7 +7,7 @@ export async function* readSse(path: `/${string}`, signal: AbortSignal, lastId?:
   if (lastId !== undefined) headers.set('Last-Event-ID', lastId)
   // Hermes sends a keepalive every ten seconds, even during long tool calls.
   const idle = new AbortController()
-  const abortIdle = () => idle.abort(new ApiError('El flujo de Hermes dejó de responder.', 502))
+  const abortIdle = () => idle.abort(new ApiError('The Hermes stream stopped responding.', 502))
   let timer = setTimeout(abortIdle, 35_000)
   let reader: ReadableStreamDefaultReader<string> | undefined
   let pending = ''
@@ -19,7 +19,7 @@ export async function* readSse(path: `/${string}`, signal: AbortSignal, lastId?:
   try {
     const response = await hermesFetch(path, { headers, signal: AbortSignal.any([signal, idle.signal]) })
     if (!response.body || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
-      throw new ApiError('Hermes no devolvió un flujo SSE.', 502)
+      throw new ApiError('Hermes did not return an SSE stream.', 502)
     }
     reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
     while (true) {

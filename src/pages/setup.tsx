@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 const presets = [
-  { label: 'Este equipo · 127.0.0.1:8642', value: '127.0.0.1:8642' },
+  { label: 'This device · 127.0.0.1:8642', value: '127.0.0.1:8642' },
   { label: 'Docker · hermes-agent:8642', value: 'hermes-agent:8642' },
 ]
 
@@ -19,9 +19,9 @@ function SetupFrame({ children, done = false }: { children: ReactNode; done?: bo
       <div className="flex w-full max-w-[440px] flex-col gap-7">
         <header className="flex flex-col items-center gap-3.5 text-center">
           <span aria-hidden="true" className="grid size-11 place-items-center rounded-xl bg-primary text-xl font-semibold text-primary-foreground">H</span>
-          <h1 className="text-[26px] font-semibold tracking-tight">{done ? 'Conectado a Hermes' : 'Conecta con tu Hermes'}</h1>
+          <h1 className="text-[26px] font-semibold tracking-tight">{done ? 'Connected to Hermes' : 'Connect to Hermes'}</h1>
           <p className="text-[15px] leading-normal text-muted-foreground">
-            {done ? 'Tu agente está listo para recibir mensajes.' : 'Indica dónde corre tu agente y la clave de su API.'}
+            {done ? 'Your agent is ready to receive messages.' : 'Enter your agent address and API key.'}
           </p>
         </header>
         {children}
@@ -71,8 +71,8 @@ function SetupForm({ setup, token, onConfigured }: {
     if (!token || inFlight.current) return
     const missingAddress = setup.needsUrl && !url
     const missingKey = setup.needsKey && !key.trim()
-    setUrlError(missingAddress ? 'Escribe la dirección donde corre Hermes.' : '')
-    setKeyError(missingKey ? 'Pega la API key para continuar.' : '')
+    setUrlError(missingAddress ? 'Enter the address where Hermes is running.' : '')
+    setKeyError(missingKey ? 'Enter the API key to continue.' : '')
     setError('')
     if (missingAddress || missingKey) return
 
@@ -100,7 +100,7 @@ function SetupForm({ setup, token, onConfigured }: {
         else if (failure.field === 'key' && setup.needsKey) setKeyError(failure.message)
         else setError(failure.message)
       } else {
-        setError('No se pudo conectar con el servidor de Hermes UI.')
+        setError('Could not connect to the Hermes UI server.')
       }
     } finally {
       if (inFlight.current === controller) {
@@ -117,13 +117,13 @@ function SetupForm({ setup, token, onConfigured }: {
   }
 
   const fieldBox = (invalid: boolean) => cn('flex h-12 items-center gap-2.5 rounded-[14px] border bg-background focus-within:border-ring', invalid && 'border-destructive')
-  const steps = [`Buscando a Hermes en ${url || 'la dirección configurada'}`, 'Comprobando la API key', 'Leyendo el modelo y las skills']
+  const steps = [`Looking for Hermes at ${url || 'the configured address'}`, 'Checking the API key', 'Loading the model and skills']
 
   return (
     <SetupFrame done={Boolean(info)}>
       {step === undefined && !info && <form noValidate onSubmit={(event) => void connect(event)} className="flex flex-col gap-[22px]">
         {setup.needsUrl && <div className="flex flex-col gap-2">
-          <label htmlFor="hermes-url" className="text-sm font-medium">Dirección de Hermes</label>
+          <label htmlFor="hermes-url" className="text-sm font-medium">Hermes address</label>
           <div className={cn(fieldBox(Boolean(urlError)), 'px-3.5')}>
             <Globe aria-hidden="true" size={18} className="shrink-0 text-muted-foreground" />
             <input id="hermes-url" value={rawUrl} onChange={(event) => { setRawUrl(event.target.value); setUrlError('') }}
@@ -132,7 +132,7 @@ function SetupForm({ setup, token, onConfigured }: {
           </div>
           {urlError ? <FieldError id="hermes-url-error">{urlError}</FieldError> :
             <p id="hermes-url-help" className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
-              {url ? `Se conectará a ${url}` : 'Puedes usar una IP o un dominio. Hermes usa el puerto 8642 por defecto.'}
+              {url ? `Will connect to ${url}` : 'You can use an IP address or domain name. Hermes uses port 8642 by default.'}
             </p>}
           <div className="flex flex-wrap gap-1.5">
             {presets.map(({ label, value }) => <Button key={value} type="button" size="sm" variant="outline" className="rounded-full"
@@ -146,25 +146,25 @@ function SetupForm({ setup, token, onConfigured }: {
             <KeyRound aria-hidden="true" size={18} className="shrink-0 text-muted-foreground" />
             <input id="hermes-key" type={showKey ? 'text' : 'password'} value={key}
               onChange={(event) => { setKey(event.target.value); setKeyError('') }} autoComplete="off" spellCheck={false}
-              placeholder="Pega aquí tu API_SERVER_KEY" aria-invalid={Boolean(keyError)} aria-describedby={keyError ? 'hermes-key-error' : 'hermes-key-help'}
+              placeholder="Enter your API_SERVER_KEY" aria-invalid={Boolean(keyError)} aria-describedby={keyError ? 'hermes-key-error' : 'hermes-key-help'}
               className="min-w-0 flex-1 bg-transparent font-mono outline-none placeholder:text-muted-foreground" />
-            <Button type="button" variant="ghost" size="icon" aria-label={showKey ? 'Ocultar la clave' : 'Mostrar la clave'}
+            <Button type="button" variant="ghost" size="icon" aria-label={showKey ? 'Hide API key' : 'Show API key'}
               onClick={() => setShowKey(!showKey)} className="shrink-0 rounded-[10px] text-muted-foreground">
               {showKey ? <EyeOff /> : <Eye />}
             </Button>
           </div>
           {keyError && <FieldError id="hermes-key-error">{keyError}</FieldError>}
           <p id="hermes-key-help" className="text-[13px] leading-normal text-muted-foreground">
-            Busca <code className="rounded bg-muted px-1 font-mono text-foreground">API_SERVER_KEY</code> en el <code>.env</code> de tu perfil de Hermes.
+            Find <code className="rounded bg-muted px-1 font-mono text-foreground">API_SERVER_KEY</code> in the <code>.env</code> file for your Hermes profile.
           </p>
         </div>}
 
         <div className="grid gap-3">
-          {!token && <FieldError>Abre el enlace privado que aparece al iniciar Hermes UI.</FieldError>}
+          {!token && <FieldError>Open the private link printed when Hermes UI starts.</FieldError>}
           {error && <FieldError>{error}</FieldError>}
-          <Button type="submit" disabled={!token} className="h-12 rounded-full text-[15px]">Conectar</Button>
+          <Button type="submit" disabled={!token} className="h-12 rounded-full text-[15px]">Connect</Button>
           <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
-            <Lock aria-hidden="true" size={14} className="shrink-0" />La clave se guarda en el servidor de Hermes UI.
+            <Lock aria-hidden="true" size={14} className="shrink-0" />The Hermes UI server stores your API key.
           </p>
         </div>
       </form>}
@@ -178,23 +178,23 @@ function SetupForm({ setup, token, onConfigured }: {
               {index === step && <span className="size-2 rounded-full bg-foreground motion-safe:animate-pulse" />}
             </span>
             <span className={cn('min-w-0 flex-1 text-sm [overflow-wrap:anywhere]', index > step && 'text-muted-foreground')}>
-              {label}{index < step && <span className="sr-only"> completado</span>}
+              {label}{index < step && <span className="sr-only"> complete</span>}
             </span>
           </li>)}
         </ol>
-        {step < 2 && <Button type="button" variant="outline" onClick={cancel} className="justify-self-center rounded-full">Cancelar</Button>}
+        {step < 2 && <Button type="button" variant="outline" onClick={cancel} className="justify-self-center rounded-full">Cancel</Button>}
       </div>}
 
       {info && <div className="grid gap-[18px]">
         <dl className="divide-y rounded-2xl border px-[18px] py-1">
-          {[['Dirección', info.url], ['Modelo', info.model], ['Skills', info.skills]].map(([label, value]) => value !== undefined && (
+          {[['Address', info.url], ['Model', info.model], ['Skills', info.skills]].map(([label, value]) => value !== undefined && (
             <div key={label} className="flex justify-between gap-4 py-3 text-sm">
               <dt className="text-muted-foreground">{label}</dt>
               <dd className="text-right [overflow-wrap:anywhere]">{value}</dd>
             </div>
           ))}
         </dl>
-        <Button onClick={onConfigured} className="h-12 rounded-full text-[15px]">Empezar a chatear</Button>
+        <Button onClick={onConfigured} className="h-12 rounded-full text-[15px]">Start chatting</Button>
       </div>}
     </SetupFrame>
   )

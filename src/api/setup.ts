@@ -6,17 +6,17 @@ export type ConnectionInfo = { url: string; model?: string; skills?: number }
 export const setupStatusKey = ['ui', 'setup'] as const
 
 const errors = {
-  already_configured: 'Hermes UI ya está configurado.',
-  setup_in_progress: 'Ya se está comprobando una conexión. Inténtalo de nuevo en un momento.',
-  setup_link_required: 'Abre el enlace privado que aparece al iniciar Hermes UI. Si lo perdiste, reinicia la UI para obtener otro.',
-  invalid_url: 'Usa una dirección HTTP o HTTPS válida, sin el sufijo /v1.',
-  invalid_key: 'Pega API_SERVER_KEY sin espacios ni comillas.',
-  key_rejected: 'Hermes rechazó la clave. Revisa que coincida con API_SERVER_KEY.',
-  gateway_unreachable: 'Hermes no respondió. Revisa la dirección y el puerto, y comprueba que el gateway esté en marcha.',
-  gateway_timeout: 'Hermes tardó demasiado en responder. Revisa la conexión y vuelve a intentarlo.',
-  gateway_incompatible: 'Hermes no devolvió las capacidades de su API. Revisa que la dirección apunte al gateway.',
-  gateway_auth_disabled: 'Activa API_SERVER_KEY en el gateway para que Hermes pueda verificar la clave.',
-  setup_save_failed: 'El servidor no pudo guardar la configuración. Revisa los permisos del archivo de entorno.',
+  already_configured: 'Hermes UI is already configured.',
+  setup_in_progress: 'A connection check is in progress. Try again in a moment.',
+  setup_link_required: 'Open the private link printed when Hermes UI starts. Restart the UI to get a new link.',
+  invalid_url: 'Enter a valid HTTP or HTTPS base URL without /v1.',
+  invalid_key: 'Enter API_SERVER_KEY without spaces or quotation marks.',
+  key_rejected: 'Hermes rejected the key. Check that it matches API_SERVER_KEY.',
+  gateway_unreachable: 'Hermes did not respond. Check the address and port, and make sure the gateway is running.',
+  gateway_timeout: 'The connection to Hermes timed out. Check the connection and try again.',
+  gateway_incompatible: 'Hermes did not return its API capabilities. Check that the address points to the gateway.',
+  gateway_auth_disabled: 'Set API_SERVER_KEY on the gateway so it can verify the key.',
+  setup_save_failed: 'The server could not save the configuration. Check the environment file permissions.',
 } as const
 
 type ErrorCode = keyof typeof errors
@@ -38,7 +38,7 @@ export function useSetupStatus() {
     queryFn: async ({ signal }): Promise<SetupStatus> => {
       const response = await fetch('/ui-api/setup/status', { cache: 'no-store', signal })
       if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) {
-        throw new Error('No se pudo consultar la configuración de Hermes UI.')
+        throw new Error('Could not check the Hermes UI setup status.')
       }
       return response.json()
     },
@@ -55,7 +55,7 @@ export async function setupRequest<T>(path: '' | '/check', token: string, body: 
 
   const data = await response.json().catch(() => null)
   const code = data?.code as ErrorCode | undefined
-  if (!code || !Object.hasOwn(errors, code)) throw new Error('Hermes UI no pudo completar la configuración.')
+  if (!code || !Object.hasOwn(errors, code)) throw new Error('Hermes UI could not complete setup.')
   if (code === 'invalid_key' || code === 'key_rejected') throw new SetupError(code, 'key')
   if (code === 'invalid_url' || code === 'gateway_unreachable' || code === 'gateway_timeout') throw new SetupError(code, 'url')
   throw new SetupError(code)

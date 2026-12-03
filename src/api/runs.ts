@@ -1,3 +1,4 @@
+import type { ReasoningMode } from '@/lib/chat-copy'
 import { json, request } from './client'
 import type { ModelSelection } from './models'
 
@@ -18,8 +19,8 @@ export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny'
 
 const runPath = (id: string): `/v1/runs/${string}` => '/v1/runs/' + encodeURIComponent(id) as `/v1/runs/${string}`
 
-export function startRun(sessionId: string, input: string, idempotencyKey: string, model?: ModelSelection, signal?: AbortSignal, mode?: string) {
-  const effort = mode === 'Rápido' ? 'low' : mode === 'Razonar' ? 'high' : undefined
+export function startRun(sessionId: string, input: string, idempotencyKey: string, model?: ModelSelection, signal?: AbortSignal, mode?: ReasoningMode) {
+  const effort = mode === 'quick' ? 'low' : mode === 'reason' ? 'high' : undefined
   const modelOptions = effort ? { model_options: { reasoning_effort: effort } } : undefined
   return request<RunStatus>('/v1/runs', {
     ...json('POST', { session_id: sessionId, input, ...model, ...modelOptions }, { 'Idempotency-Key': idempotencyKey }),

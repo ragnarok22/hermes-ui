@@ -22,7 +22,7 @@ export default function App() {
               <Route path="skills" element={<SkillsPage />} />
               <Route path="memory" element={<MemoryPage />} />
               <Route path="tasks" element={<TasksPage />} />
-              <Route path="*" element={<EmptyPage title="Página no encontrada" />} />
+              <Route path="*" element={<EmptyPage title="Page not found" />} />
             </Route>
           </Route>
         </Routes>

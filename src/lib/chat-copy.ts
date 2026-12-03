@@ -1,10 +1,15 @@
-export const reasoningModes = ['Auto', 'Rápido', 'Razonar']
+export const reasoningLabels = { auto: 'Auto', quick: 'Quick', reason: 'Reason' } as const
+export type ReasoningMode = keyof typeof reasoningLabels
+
+export function isReasoningMode(value: string): value is ReasoningMode {
+  return Object.hasOwn(reasoningLabels, value)
+}
 
 export const suggestions = [
-  { label: 'Revisar mi servidor', text: 'Revisa el estado de mis contenedores Docker y dime si algo falla' },
-  { label: 'Programar una tarea', text: 'Cada mañana a las 8, resúmeme los correos importantes' },
-  { label: 'Crear una skill', text: 'Crea una skill que convierta facturas PDF en filas de una hoja' },
-  { label: 'Investigar algo', text: 'Compara precios de VPS con 8 GB de RAM en Europa' },
+  { label: 'Check my server', text: 'Check my Docker containers and tell me if anything is failing' },
+  { label: 'Schedule a task', text: 'Summarize my important emails every morning at 8' },
+  { label: 'Create a skill', text: 'Create a skill that turns PDF invoices into spreadsheet rows' },
+  { label: 'Research a topic', text: 'Compare prices for VPS plans with 8 GB of RAM in Europe' },
 ]
 
-export const jobPlaceholder = 'Cada lunes a las 9, revisa el uptime de mis servicios'
+export const jobPlaceholder = 'Check my service uptime every Monday at 9 AM'

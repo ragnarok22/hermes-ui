@@ -27,11 +27,11 @@ function SkillCard({ skill, available, busy, onChange }: {
             <p className="text-xs text-muted-foreground">{skill.source}</p>
           </div>
         </div>
-        <span className="inline-flex" title={available ? undefined : 'Activa la conexión con el Dashboard para cambiar esta skill.'}>
+        <span className="inline-flex" title={available ? undefined : 'Connect the Dashboard to manage this skill.'}>
           {skill.installed ? (
-            <Switch aria-label={'Activar ' + skill.name} checked={skill.enabled} disabled={!available || busy} onCheckedChange={onChange} />
+            <Switch aria-label={'Enable ' + skill.name} checked={skill.enabled} disabled={!available || busy} onCheckedChange={onChange} />
           ) : (
-            <Button variant="outline" className="rounded-full" aria-label={'Instalar ' + skill.name} disabled={!available || busy} onClick={() => onChange(true)}>Instalar</Button>
+            <Button variant="outline" className="rounded-full" aria-label={'Install ' + skill.name} disabled={!available || busy} onClick={() => onChange(true)}>Install</Button>
           )}
         </span>
       </div>
@@ -87,17 +87,17 @@ export function SkillsPage() {
   const createSkillPrompt = suggestions[2].text
 
   return (
-    <PageContent title="Skills" description="Lo que Hermes sabe hacer. Activa las skills que necesites o pídele que cree una nueva."
+    <PageContent title="Skills" description="Browse Hermes skills, enable the ones you need, or ask Hermes to create one."
       className="max-w-[960px]" action={
-        <Button asChild size="lg" className="h-10 rounded-full px-4"><Link to="/" state={{ draft: createSkillPrompt }}><Plus />Crear skill</Link></Button>
+        <Button asChild size="lg" className="h-10 rounded-full px-4"><Link to="/" state={{ draft: createSkillPrompt }}><Plus />Create skill</Link></Button>
       }>
       <Tabs.Root value={tab} onValueChange={setTab} className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Tabs.List aria-label="Catálogo de skills" className="flex gap-1 rounded-full bg-muted p-1">
-            <Tabs.Trigger value="installed" className="rounded-full px-4 py-1.5 text-sm font-medium data-[state=active]:bg-background data-[state=active]:shadow-sm">Instaladas · {installedCount}</Tabs.Trigger>
-            <Tabs.Trigger value="explore" className="rounded-full px-4 py-1.5 text-sm font-medium data-[state=active]:bg-background data-[state=active]:shadow-sm">Explorar</Tabs.Trigger>
+          <Tabs.List aria-label="Skill catalog" className="flex gap-1 rounded-full bg-muted p-1">
+            <Tabs.Trigger value="installed" className="rounded-full px-4 py-1.5 text-sm font-medium data-[state=active]:bg-background data-[state=active]:shadow-sm">Installed · {installedCount}</Tabs.Trigger>
+            <Tabs.Trigger value="explore" className="rounded-full px-4 py-1.5 text-sm font-medium data-[state=active]:bg-background data-[state=active]:shadow-sm">Explore</Tabs.Trigger>
           </Tabs.List>
-          <SearchField label="Buscar skills" placeholder="Buscar skills" query={query} onChange={setQuery} />
+          <SearchField label="Search skills" placeholder="Search skills" query={query} onChange={setQuery} />
         </div>
         {(['installed', 'explore'] as const).map((tab) => {
           const entries = shown.filter(({ installed }) => installed === (tab === 'installed'))
@@ -111,7 +111,7 @@ export function SkillsPage() {
                 <RequestState error={mutation.error} />
                 {entries.length === 0 && !installed.isLoading && !catalog.isLoading && !installed.error && !catalog.error &&
                   <p className="py-8 text-center text-sm text-muted-foreground">
-                    {!useMocks && tab === 'explore' && !configured ? 'Conecta el Dashboard para buscar e instalar skills.' : needle ? 'Ninguna skill coincide con tu búsqueda.' : tab === 'explore' && !useMocks ? 'Busca en el catálogo de Hermes.' : 'No quedan skills en esta sección.'}
+                    {!useMocks && tab === 'explore' && !configured ? 'Connect the Dashboard to search for and install skills.' : needle ? 'No skills match your search.' : tab === 'explore' && !useMocks ? 'Search the Hermes skill catalog.' : 'No skills in this section.'}
                   </p>}
               </div>
             </Tabs.Content>
