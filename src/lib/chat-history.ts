@@ -184,13 +184,15 @@ export function mergeChatActivity(
     }
   })
   const thoughts = stored.thoughts ?? []
+  let liveThoughts = live.thoughts ?? []
+  if (thoughts.length && liveThoughts.length) {
+    const storedThoughts = new Set(thoughts)
+    liveThoughts = liveThoughts.filter((thought) => !storedThoughts.has(thought))
+  }
   return {
     ...live,
     tools: [...tools, ...remaining],
-    thoughts: [
-      ...thoughts,
-      ...(live.thoughts ?? []).filter((thought) => !thoughts.includes(thought)),
-    ],
+    thoughts: [...thoughts, ...liveThoughts],
     updates: stored.updates,
   }
 }
