@@ -53,8 +53,6 @@ export type Job = {
   enabled: boolean
 }
 
-export type MemoryCategory = 'you' | 'servers' | 'preferences' | 'projects'
-export type Memory = { id: string; category: MemoryCategory; text: string; source: string }
 
 const models = [
   { id: 'claude', name: 'Claude Sonnet 5.5', shortName: 'Sonnet 5.5', provider: 'Anthropic' },
@@ -147,14 +145,27 @@ const jobs: Job[] = [
   { id: 'prs', name: 'Informe semanal de PRs abiertos', schedule: 'Cada viernes · 17:00', cron: '0 17 * * 5', next: 'Viernes, 17:00', last: 'Correcto · viernes pasado', status: 'success', enabled: false },
 ]
 
-const memories: Memory[] = [
-  { id: 'language', category: 'you', text: 'Prefiere respuestas breves en español y comentarios de código en inglés.', source: 'Aprendido en «Script de backup a S3» · hace 3 días' },
-  { id: 'homelab', category: 'servers', text: 'El homelab usa Docker sobre Ubuntu y tiene el alias SSH «homelab».', source: 'Aprendido en «Migrar cron a systemd» · la semana pasada' },
-  { id: 'staging', category: 'servers', text: 'Staging usa Node 22 en Alpine y producción sigue en Node 20.', source: 'Aprendido en «Deploy fallido en staging» · hoy' },
-  { id: 'approval', category: 'preferences', text: 'Pedir aprobación antes de reiniciar contenedores.', source: 'Añadido por ti · 12 nov' },
-  { id: 'projects', category: 'projects', text: 'Trabaja en una web para un gimnasio y un servicio de soporte por WhatsApp.', source: 'Aprendido en varias conversaciones' },
-  { id: 'telegram', category: 'preferences', text: 'Enviar los resúmenes diarios a Telegram.', source: 'Añadido por ti · 2 nov' },
-]
+const memory = {
+  profile: 'default',
+  stores: [
+    {
+      id: 'user' as const, file: 'USER.md' as const, limit: 1375,
+      entries: [
+        'Prefiere respuestas breves en español y comentarios de código en inglés.',
+        'Trabaja en una web para un gimnasio y un servicio de soporte por WhatsApp.',
+        'Enviar los resúmenes diarios a Telegram.',
+      ],
+    },
+    {
+      id: 'memory' as const, file: 'MEMORY.md' as const, limit: 2200,
+      entries: [
+        'El homelab usa Docker sobre Ubuntu y tiene el alias SSH «homelab».',
+        'Staging usa Node 22 en Alpine y producción sigue en Node 20.',
+        'Pedir aprobación antes de reiniciar contenedores.',
+      ],
+    },
+  ].map((store) => ({ ...store, used: Array.from(store.entries.join('\n§\n')).length })),
+}
 
 
 export const mockupData = {
@@ -165,8 +176,7 @@ export const mockupData = {
   suggestions,
   skills,
   jobs,
-  memories,
-  memoryCapacity: 15,
+  memory,
   jobPlaceholder,
   newJob: { schedule: 'Horario pendiente de interpretar', cron: '—', next: 'Por confirmar', last: 'Aún no se ha ejecutado', status: 'idle', enabled: true } satisfies Omit<Job, 'id' | 'name'>,
   sampleJobSchedule: { schedule: 'Cada lunes · 09:00', cron: '0 9 * * 1', next: 'Lunes, 09:00' },
