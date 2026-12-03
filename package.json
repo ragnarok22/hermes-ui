@@ -4,18 +4,22 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node server/index.mjs --dev",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "start": "node server/index.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
+    "@hono/node-server": "^2.1.11",
+    "@inquirer/prompts": "^8.8.1",
     "@tailwindcss/typography": "^0.5.20",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.4",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
+    "hono": "^4.13.23",
     "lucide-react": "^1.86.0",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",

@@ -1,4 +1,6 @@
 import { ChevronDown } from 'lucide-react'
+import { useModels, modelKey } from '@/api/models'
+import { useMocks } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup,
@@ -6,28 +8,50 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { mockupData } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
+import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
+
+type Option = { id: string; name: string; shortName: string; provider: string }
 
 export function ModelPicker({ value, sessionId }: { value: string; sessionId?: string }) {
-  const selectModel = useDemo((state) => state.selectModel)
-  const current = mockupData.models.find((model) => model.id === value) ?? mockupData.models[0]
+  const catalog = useModels()
+  const selected = useSelectedModel(sessionId)
+  const select = useModelSelection((state) => state.select)
+  const selectDemo = useDemo((state) => state.selectModel)
+  const rows = (catalog.data?.providers ?? []).flatMap((provider) => (provider.models ?? []).map((model) => ({
+    model, provider: provider.slug, name: provider.name,
+  })))
+  const options: Option[] = useMocks ? mockupData.models : rows.map((row) => ({
+    id: modelKey(row), name: row.model, shortName: row.model, provider: row.name,
+  }))
+  const defaultLive = catalog.data && modelKey(catalog.data)
+  const current = options.find((option) => option.id === (useMocks ? value : selected ? modelKey(selected) : defaultLive) && (!sessionId || !value || useMocks || Boolean(selected)))
+    ?? (!useMocks && sessionId ? options.find((option) => option.name === value) : undefined)
+  const label = current?.name ?? value ?? catalog.data?.model
+  const name = label || catalog.data?.model || 'Modelo predeterminado'
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" aria-label={'Modelo: ' + current.name} className="h-[38px] max-w-full gap-1.5 rounded-[10px] px-2.5 text-base md:text-[17px]">
+        <Button variant="ghost" aria-label={'Modelo: ' + name} className="h-[38px] max-w-full gap-1.5 rounded-[10px] px-2.5 text-base md:text-[17px]">
           <span className="font-semibold">Hermes</span>
-          <span className="min-w-0 truncate font-normal text-muted-foreground sm:hidden">{current.shortName}</span>
-          <span className="hidden font-normal text-muted-foreground sm:inline">{current.name}</span>
+          <span className="min-w-0 truncate font-normal text-muted-foreground sm:hidden">{current?.shortName ?? name}</span>
+          <span className="hidden min-w-0 truncate font-normal text-muted-foreground sm:inline">{name}</span>
           <ChevronDown className="text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-70 max-w-[calc(100vw-1.5rem)] rounded-2xl p-1.5">
-        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Modelo</DropdownMenuLabel>
-        <DropdownMenuRadioGroup value={current.id} onValueChange={(model) => selectModel(model, sessionId)}>
-          {mockupData.models.map((model) => (
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+          {catalog.isLoading ? 'Cargando modelos…' : catalog.isError ? 'Catálogo de modelos no disponible' : 'Modelo'}
+        </DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={current?.id ?? ''} onValueChange={(id) => {
+          if (useMocks) return selectDemo(id, sessionId)
+          const row = rows.find((entry) => modelKey(entry) === id)
+          if (row) select({ model: row.model, provider: row.provider }, sessionId)
+        }}>
+          {options.map((model) => (
             <DropdownMenuRadioItem value={model.id} key={model.id} className="rounded-[10px] py-2">
               <span className="grid gap-0.5">
-                <span className="font-medium">{model.name}</span>
+                <span className="break-all font-medium">{model.name}</span>
                 <span className="text-xs text-muted-foreground">{model.provider}</span>
               </span>
             </DropdownMenuRadioItem>

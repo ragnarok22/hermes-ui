@@ -1,7 +1,14 @@
 import { Bookmark, Clock, Menu, Moon, PanelLeft, Search, Sparkles, SquarePen, Sun } from 'lucide-react'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useCapabilities } from '@/api/capabilities'
+import { useMocks } from '@/api/client'
+import { useJobs } from '@/api/jobs'
+import { useSessions, type HermesSession } from '@/api/sessions'
+import { RequestState } from '@/components/request-state'
+import { SessionActions } from '@/components/session-actions'
 import { Button } from '@/components/ui/button'
+import { useRuns } from '@/hooks/use-hermes-runs'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { mockupData } from '@/mockup-data'
@@ -19,14 +26,38 @@ function subscribeToTheme(change: () => void) {
   return () => media.removeEventListener('change', change)
 }
 
+function groupSession(session: HermesSession) {
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const recent = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime()
+  const time = (session.last_active ?? session.started_at) * 1000
+  return {
+    id: session.id, title: session.title || session.preview || 'Conversación',
+    group: time >= today ? 'today' : time >= recent ? 'recent' : undefined, preview: session.preview,
+  }
+}
+
+function useSidebarSessions() {
+  const demo = useDemo((state) => state.sessions)
+  const query = useSessions()
+  const sessions = useMocks ? demo.map((session) => ({
+    ...session, preview: session.messages.map(({ text }) => text).join(' '),
+  })) : (query.data ?? []).map(groupSession)
+  return { sessions, loading: query.isLoading, error: query.error, retry: () => { void query.refetch() } }
+}
+
 function Sidebar({ onClose, onSearch, onNavigate }: { onClose: () => void; onSearch: (trigger: HTMLButtonElement) => void; onNavigate?: () => void }) {
-  const sessions = useDemo((state) => state.sessions)
-  const activeJobs = useDemo((state) => state.jobs.filter(({ enabled }) => enabled).length)
+  const { sessions, loading, error, retry } = useSidebarSessions()
+  const demoJobs = useDemo((state) => state.jobs)
+  const jobs = useJobs()
+  const activeJobs = (useMocks ? demoJobs : jobs.data ?? []).filter(({ enabled }) => enabled).length
+  const { turns } = useRuns()
+  const capabilities = useCapabilities()
   const theme = useDemo((state) => state.theme)
   const toggleTheme = useDemo((state) => state.toggleTheme)
   const systemDark = useSyncExternalStore(subscribeToTheme, () => window.matchMedia(systemTheme).matches)
   const dark = theme ? theme === 'dark' : systemDark
-  const profile = mockupData.profile
+  const profile = useMocks ? mockupData.profile : { name: 'Hermes', workspace: 'Agente', status: capabilities.isLoading ? 'conectando' : capabilities.data ? 'en línea' : 'sin conexión' }
 
   return (
     <div className="flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar px-2 pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))]">
@@ -51,15 +82,19 @@ function Sidebar({ onClose, onSearch, onNavigate }: { onClose: () => void; onSea
       </nav>
 
       <nav aria-label="Historial de conversaciones" className="mt-4 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-0.5">
+        <RequestState loading={loading} error={error} retry={retry} empty={sessions.length === 0 ? 'Todavía no hay chats.' : undefined} />
         {groups.map(({ id, label }) => {
           const entries = sessions.filter(({ group }) => group === id)
           return entries.length > 0 && (
             <div key={id}>
               <h2 className="px-2.5 pb-1.5 pt-3 text-xs font-medium text-muted-foreground">{label}</h2>
               {entries.map((session) => (
-                <NavLink to={'/c/' + session.id} onClick={onNavigate} className={activeNav} key={session.id} title={session.title}>
-                  <span className="truncate">{session.title}</span>
-                </NavLink>
+                <div className="flex items-center gap-0.5" key={session.id}>
+                  <NavLink to={'/c/' + encodeURIComponent(session.id)} onClick={onNavigate} className={(props) => cn(activeNav(props), 'min-w-0 flex-1')} title={session.title}>
+                    <span className="truncate">{session.title}</span>
+                  </NavLink>
+                  {!useMocks && <SessionActions id={session.id} title={session.title} disabled={turns[session.id]?.running} />}
+                </div>
               ))}
             </div>
           )
@@ -91,10 +126,10 @@ export function AppLayout() {
   const location = useLocation()
   const mobileTrigger = useRef<HTMLButtonElement>(null)
   const searchTrigger = useRef<HTMLButtonElement>(null)
-  const sessions = useDemo((state) => state.sessions)
+  const { sessions, loading, error, retry } = useSidebarSessions()
   const drawerOpen = drawerRoute === location.key
   const results = sessions.filter((session) => (
-    [session.title, ...session.messages.map((message) => message.text)].some((text) => text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
+    [session.title, session.preview ?? ''].some((text) => text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   ))
 
   useEffect(() => {
@@ -146,12 +181,12 @@ export function AppLayout() {
           <ul className="max-h-[45dvh] overflow-y-auto">
             {results.map((session) => (
               <li key={session.id}>
-                <Link to={'/c/' + session.id} onClick={() => setSearchOpen(false)} className={navClasses}>
+                <Link to={'/c/' + encodeURIComponent(session.id)} onClick={() => setSearchOpen(false)} className={navClasses}>
                   <span className="truncate">{session.title}</span>
                 </Link>
               </li>
             ))}
-            {results.length === 0 && <li className="px-2.5 py-4 text-muted-foreground">No se encontraron chats.</li>}
+            {(!results.length || loading || error) && <li><RequestState loading={loading} error={error} retry={retry} empty="No se encontraron chats." /></li>}
           </ul>
         </DialogContent>
       </Dialog>

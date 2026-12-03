@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { createId } from '@/lib/id'
+import { useMocks } from '@/api/client'
+import { reasoningModes } from '@/lib/chat-copy'
 import { mockupData, type ApprovalDecision, type Job, type Memory, type MemoryCategory, type Message, type Prompt, type Session } from '@/mockup-data'
 
 type DemoState = {
@@ -34,12 +36,15 @@ type DemoState = {
   restoreMemory: (memory: Memory, index: number) => void
 }
 
+const fixtures = useMocks ? mockupData : undefined
+
 function updateSession(sessions: Session[], id: string, update: (session: Session) => Session) {
   return sessions.map((session) => session.id === id ? update(session) : session)
 }
 
 export const useDemo = create<DemoState>()(persist((set, get) => {
   function queueReply(sessionId: string, reply: Extract<Message, { role: 'assistant' }>, replaceId?: string) {
+    if (!fixtures) return
     const runId = createId()
     set((state) => ({ runs: { ...state.runs, [sessionId]: runId } }))
 
@@ -56,17 +61,17 @@ export const useDemo = create<DemoState>()(persist((set, get) => {
           })),
         }
       })
-    }, mockupData.runDelay)
+    }, fixtures.runDelay)
   }
 
   return {
-    sessions: mockupData.sessions,
-    skills: mockupData.skills,
-    jobs: mockupData.jobs,
-    memories: mockupData.memories,
-    memoryEnabled: true,
-    defaultModel: mockupData.models[0].id,
-    mode: mockupData.modes[0],
+    sessions: fixtures?.sessions ?? [],
+    skills: fixtures?.skills ?? [],
+    jobs: fixtures?.jobs ?? [],
+    memories: fixtures?.memories ?? [],
+    memoryEnabled: useMocks,
+    defaultModel: fixtures?.models[0].id ?? '',
+    mode: reasoningModes[0],
     theme: null,
     sidebarOpen: true,
     runs: {},
@@ -80,6 +85,7 @@ export const useDemo = create<DemoState>()(persist((set, get) => {
     )),
     setMode: (mode) => set({ mode }),
     send: (prompt, sessionId) => {
+      if (!fixtures) return
       const { runs, sessions, defaultModel } = get()
       const existing = sessions.find(({ id }) => id === sessionId)
       if (sessionId && (!existing || runs[sessionId])) return
@@ -94,7 +100,7 @@ export const useDemo = create<DemoState>()(persist((set, get) => {
         set({ sessions: [{ id, title, model: defaultModel, group: 'today', messages: [message] }, ...sessions] })
       }
 
-      const text = mockupData.suggestions.find((suggestion) => suggestion.text === prompt.text)?.response ?? mockupData.fallbackResponse
+      const text = fixtures.suggestions.find((suggestion) => suggestion.text === prompt.text)?.response ?? fixtures.fallbackResponse
       queueReply(id, { id: createId(), role: 'assistant', text })
       return id
     },
@@ -128,19 +134,20 @@ export const useDemo = create<DemoState>()(persist((set, get) => {
       skills: state.skills.map((skill) => skill.id === id ? { ...skill, installed: true, enabled } : skill),
     })),
     addJob: (name) => set((state) => {
-      const schedule = name.toLowerCase() === mockupData.jobPlaceholder.toLowerCase() ? mockupData.sampleJobSchedule : {}
-      return { jobs: [{ ...mockupData.newJob, ...schedule, name, id: createId() }, ...state.jobs] }
+      if (!fixtures) return state
+      const schedule = name.toLowerCase() === fixtures.jobPlaceholder.toLowerCase() ? fixtures.sampleJobSchedule : {}
+      return { jobs: [{ ...fixtures.newJob, ...schedule, name, id: createId() }, ...state.jobs] }
     }),
     toggleJob: (id, enabled) => set((state) => ({
       jobs: state.jobs.map((job) => job.id === id ? { ...job, enabled } : job),
     })),
     runJob: (id) => {
-      if (get().runningJobs[id]) return
+      if (!fixtures || get().runningJobs[id]) return
       set((state) => ({ runningJobs: { ...state.runningJobs, [id]: true } }))
       window.setTimeout(() => set((state) => ({
         runningJobs: { ...state.runningJobs, [id]: undefined },
-        jobs: state.jobs.map((job) => job.id === id ? { ...job, ...mockupData.successfulJobRun } : job),
-      })), mockupData.runDelay)
+        jobs: state.jobs.map((job) => job.id === id ? { ...job, ...fixtures.successfulJobRun } : job),
+      })), fixtures.runDelay)
     },
     setMemoryEnabled: (memoryEnabled) => set({ memoryEnabled }),
     addMemory: (text, category) => set((state) => ({
@@ -158,8 +165,8 @@ export const useDemo = create<DemoState>()(persist((set, get) => {
     }),
   }
 }, {
-  name: 'hermes-ui-demo',
-  partialize: ({ sessions, skills, jobs, memories, memoryEnabled, defaultModel, mode, theme, sidebarOpen }) => ({
-    sessions, skills, jobs, memories, memoryEnabled, defaultModel, mode, theme, sidebarOpen,
-  }),
+  name: useMocks ? 'hermes-ui-demo' : 'hermes-ui-preferences',
+  partialize: ({ sessions, skills, jobs, memories, memoryEnabled, defaultModel, mode, theme, sidebarOpen }) => useMocks
+    ? { sessions, skills, jobs, memories, memoryEnabled, defaultModel, mode, theme, sidebarOpen }
+    : { mode, theme, sidebarOpen },
 }))

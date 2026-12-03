@@ -1,10 +1,15 @@
 import { ChevronRight, FileText, Globe, Paperclip, RotateCcw, ShieldCheck, Terminal } from 'lucide-react'
 import { Collapsible } from 'radix-ui'
+import { useState } from 'react'
+import type { ApprovalChoice } from '@/api/runs'
+import { useMocks } from '@/api/client'
+import type { RunControl } from '@/hooks/use-hermes-runs'
+import { cn } from '@/lib/utils'
 import { CodeBlock } from '@/components/code-block'
 import { CopyControl } from '@/components/copy-control'
 import { ResponseMarkdown } from '@/components/response-markdown'
 import { Button } from '@/components/ui/button'
-import { mockupData, type ApprovalDecision, type Message, type ToolCall } from '@/mockup-data'
+import { mockupData, type Message, type ToolCall } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
 
 const toolIcons = { terminal: Terminal, file: FileText, web: Globe }
@@ -18,12 +23,12 @@ function ToolActivity({ seconds, tools }: { seconds: number; tools: ToolCall[] }
       </Collapsible.Trigger>
       <Collapsible.Content>
         <ul className="flex flex-col gap-0.5 border-l-2 border-accent pl-3.5 text-sm">
-          {tools.map((tool) => {
+          {tools.map((tool, index) => {
             const Icon = toolIcons[tool.kind]
             return (
-              <li className="flex min-w-0 items-start gap-2 py-1" key={tool.output}>
+              <li className={cn('flex min-w-0 items-start gap-2 py-1', tool.failed && 'text-destructive')} key={tool.id ?? index}>
                 <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span className="shrink-0 text-muted-foreground">{tool.label}</span>
+                <span className={cn('shrink-0', !tool.failed && 'text-muted-foreground')}>{tool.label}</span>
                 <code className="break-all text-[13px]">{tool.output}</code>
               </li>
             )
@@ -34,24 +39,42 @@ function ToolActivity({ seconds, tools }: { seconds: number; tools: ToolCall[] }
   )
 }
 
-function Approval({ approval, onDecide }: {
+function Approval({ approval, onDecide, choices = ['once', 'always', 'deny'], pending }: {
   approval: NonNullable<Extract<Message, { role: 'assistant' }>['approval']>
-  onDecide: (decision: ApprovalDecision) => void
+  onDecide: (decision: ApprovalChoice) => void
+  choices?: ApprovalChoice[]
+  pending?: boolean
 }) {
   return (
     <section aria-label="Aprobación de comando" className="flex min-w-0 flex-col gap-3 rounded-2xl border p-3.5 sm:px-4">
       <h3 className="flex items-center gap-2 text-sm font-medium"><ShieldCheck className="size-4 shrink-0" />Hermes quiere ejecutar un comando</h3>
       <code className="overflow-x-auto rounded-[10px] bg-muted px-3 py-2.5 text-[13px]">{approval.command}</code>
-      {approval.decision ? (
+      {useMocks && approval.decision ? (
         <p role="status" className="text-sm text-muted-foreground">{mockupData.approvalReceipts[approval.decision]}</p>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button size="lg" className="rounded-full px-4" onClick={() => onDecide('once')}>Permitir</Button>
-          <Button size="lg" variant="outline" className="rounded-full px-4" onClick={() => onDecide('always')}>Permitir siempre</Button>
-          <Button size="lg" variant="outline" className="rounded-full px-4" onClick={() => onDecide('deny')}>Denegar</Button>
+          {choices.map((choice) => <Button key={choice} size="lg" variant={choice === 'once' ? 'default' : 'outline'} className="rounded-full px-4" disabled={pending} onClick={() => onDecide(choice)}>
+            {{ once: 'Permitir', session: 'Permitir en este chat', always: 'Permitir siempre', deny: 'Denegar' }[choice]}
+          </Button>)}
         </div>
       )}
     </section>
+  )
+}
+
+export function RunControlCard({ control, onRespond }: { control: RunControl; onRespond: (value: string) => Promise<void> }) {
+  const [pending, setPending] = useState(false)
+  const [answer, setAnswer] = useState('')
+  async function respond(value: string) {
+    setPending(true)
+    try { await onRespond(value) } finally { setPending(false) }
+  }
+  if (control.kind === 'approval') return <Approval approval={{ command: control.command }} choices={control.choices} pending={pending} onDecide={(value) => { void respond(value) }} />
+  return (
+    <form className="flex min-w-0 flex-col gap-3 rounded-2xl border p-3.5 sm:px-4" onSubmit={(event) => { event.preventDefault(); if (answer.trim()) void respond(answer) }}>
+      <label className="grid gap-2 text-sm">{control.question}<input className="rounded-lg border px-3 py-2" aria-label="Respuesta a Hermes" value={answer} onChange={(event) => setAnswer(event.target.value)} /></label>
+      <Button className="self-start rounded-full" type="submit" disabled={pending || !answer.trim()}>Responder</Button>
+    </form>
   )
 }
 
@@ -85,9 +108,9 @@ export function ChatMessage({ message, sessionId, canRegenerate }: { message: Me
       <ResponseMarkdown text={message.text} />
       {message.log && <CodeBlock title={message.log.title} code={message.log.code} language="text" />}
       {message.afterLog && <ResponseMarkdown text={message.afterLog} />}
-      {message.approval && <Approval approval={message.approval} onDecide={(decision) => approve(sessionId, message.id, decision)} />}
+      {message.approval && <Approval approval={message.approval} onDecide={(decision) => { if (decision !== 'session') approve(sessionId, message.id, decision) }} />}
       <div className="-ml-2 flex gap-0.5">
-        <CopyControl text={response} label="Copiar respuesta" />
+        {response && <CopyControl text={response} label="Copiar respuesta" />}
         {canRegenerate && (
           <Button variant="ghost" size="icon" aria-label="Regenerar respuesta" title="Regenerar respuesta" className="text-muted-foreground" onClick={() => regenerate(sessionId, message.id)}><RotateCcw /></Button>
         )}

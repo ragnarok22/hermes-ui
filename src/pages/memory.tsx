@@ -1,5 +1,6 @@
 import { Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useMocks } from '@/api/client'
 import { PageContent, SearchField } from '@/components/page-content'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -52,6 +53,13 @@ function MemoryRow({ memory, onRemove }: { memory: Memory; onRemove: () => void 
 }
 
 export function MemoryPage() {
+  return useMocks ? <DemoMemoryPage /> : <PageContent className="max-w-[820px]" title="Memoria"
+    description="Lo que Hermes recuerda entre conversaciones.">
+    <p className="rounded-2xl border p-4 text-sm text-muted-foreground">La conexión con la memoria de Hermes está pendiente.</p>
+  </PageContent>
+}
+
+function DemoMemoryPage() {
   const memories = useDemo((state) => state.memories)
   const enabled = useDemo((state) => state.memoryEnabled)
   const setEnabled = useDemo((state) => state.setMemoryEnabled)

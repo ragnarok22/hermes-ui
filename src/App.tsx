@@ -5,20 +5,24 @@ import { MemoryPage } from '@/pages/memory'
 import { SkillsPage } from '@/pages/skills'
 import { TasksPage } from '@/pages/tasks'
 import { EmptyPage } from '@/components/page-content'
+import { RunsContext, useRunController } from '@/hooks/use-hermes-runs'
 
 export default function App() {
+  const runs = useRunController()
   return (
-    <BrowserRouter basename={import.meta.env.BASE_URL}>
-      <Routes>
-        <Route element={<AppLayout />}>
-          <Route index element={<NewChat />} />
-          <Route path="c/:id" element={<Conversation />} />
-          <Route path="skills" element={<SkillsPage />} />
-          <Route path="memory" element={<MemoryPage />} />
-          <Route path="tasks" element={<TasksPage />} />
-          <Route path="*" element={<EmptyPage title="Página no encontrada" />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <RunsContext value={runs}>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route index element={<NewChat />} />
+            <Route path="c/:id" element={<Conversation />} />
+            <Route path="skills" element={<SkillsPage />} />
+            <Route path="memory" element={<MemoryPage />} />
+            <Route path="tasks" element={<TasksPage />} />
+            <Route path="*" element={<EmptyPage title="Página no encontrada" />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </RunsContext>
   )
 }

@@ -1,26 +1,33 @@
 import { ArrowUp, Mic, Paperclip, Plus, Square, X, Zap } from 'lucide-react'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCapabilities } from '@/api/capabilities'
+import { useMocks } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { createId } from '@/lib/id'
 import { cn } from '@/lib/utils'
-import { mockupData, type Attachment, type Prompt } from '@/mockup-data'
+import { reasoningModes } from '@/lib/chat-copy'
+import type { Attachment, Prompt } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
 import { useDictation } from './dictation'
 
 type Props = {
   hero?: boolean
   busy?: boolean
+  stopping?: boolean
   draft: string
-  setDraft: (draft: string) => void
-  onSend: (prompt: Prompt) => boolean
+  setDraft: Dispatch<SetStateAction<string>>
+  onSend: (prompt: Prompt) => boolean | Promise<boolean>
   onStop?: () => void
 }
 
-export function Composer({ hero, busy, draft, setDraft, onSend, onStop }: Props) {
+export function Composer({ hero, busy, stopping, draft, setDraft, onSend, onStop }: Props) {
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
+  const sending = useRef(false)
+  const capabilities = useCapabilities()
+  const reasoning = useMocks || capabilities.data?.features?.reasoning_streaming === true
   const mode = useDemo((state) => state.mode)
   const setMode = useDemo((state) => state.setMode)
   const dictation = useDictation((words) => {
@@ -37,15 +44,21 @@ export function Composer({ hero, busy, draft, setDraft, onSend, onStop }: Props)
 
   const canSend = !busy && (draft.trim().length > 0 || attachments.length > 0)
 
-  function send() {
-    if (!canSend || !onSend({ text: draft.trim(), mode, attachments })) return
-    setDraft('')
-    setAttachments([])
-    if (!hero) textarea.current?.focus()
+  async function send() {
+    if (!canSend || sending.current) return
+    sending.current = true
+    try {
+      if (!await onSend({ text: draft.trim(), mode: reasoning ? mode : '', attachments })) return
+      setDraft((current) => current === draft ? '' : current)
+      setAttachments((current) => current.filter((file) => !attachments.includes(file)))
+      if (!hero) textarea.current?.focus()
+    } finally {
+      sending.current = false
+    }
   }
 
   return (
-    <form onSubmit={(event) => { event.preventDefault(); send() }}
+    <form onSubmit={(event) => { event.preventDefault(); void send() }}
       className={cn('flex min-w-0 flex-col gap-1.5 rounded-[28px] border bg-card pr-2.5 shadow-[0_2px_10px_rgba(0,0,0,0.05)] focus-within:border-input', hero ? 'py-3 pl-[18px]' : 'py-2.5 pl-4')}>
       {attachments.length > 0 && (
         <ul aria-label="Archivos adjuntos" className="flex flex-wrap gap-2 px-0.5 pt-0.5">
@@ -63,7 +76,7 @@ export function Composer({ hero, busy, draft, setDraft, onSend, onStop }: Props)
         onKeyDown={(event) => {
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !event.nativeEvent.repeat) {
             event.preventDefault()
-            send()
+            void send()
           }
         }}
         placeholder="Pregunta o pide algo a Hermes"
@@ -76,17 +89,19 @@ export function Composer({ hero, busy, draft, setDraft, onSend, onStop }: Props)
       }} />
       <div className="flex items-center justify-between gap-1.5">
         <div className="flex min-w-0 items-center gap-1.5">
-          <Button type="button" variant="outline" size="icon-lg" className="rounded-full" aria-label="Adjuntar archivo" onClick={() => fileInput.current?.click()}><Plus className="size-[18px]" /></Button>
-          <DropdownMenu>
+          <span className="inline-flex" title={useMocks ? undefined : 'Los archivos adjuntos todavía no están disponibles.'}>
+            <Button type="button" variant="outline" size="icon-lg" className="rounded-full" aria-label="Adjuntar archivo" disabled={!useMocks} onClick={() => fileInput.current?.click()}><Plus className="size-[18px]" /></Button>
+          </span>
+          {reasoning && <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="outline" size="lg" className="rounded-full px-3" aria-label={'Modo de razonamiento: ' + mode}><Zap />{mode}</Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
               <DropdownMenuRadioGroup value={mode} onValueChange={setMode}>
-                {mockupData.modes.map((option) => <DropdownMenuRadioItem key={option} value={option}>{option}</DropdownMenuRadioItem>)}
+                {reasoningModes.map((option) => <DropdownMenuRadioItem key={option} value={option}>{option}</DropdownMenuRadioItem>)}
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
-          </DropdownMenu>
+          </DropdownMenu>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <Button type="button" variant="ghost" size="icon-lg" className="rounded-full" title={dictation.supported ? 'Dictar mensaje' : 'Dictado no disponible en este navegador'}
@@ -94,7 +109,7 @@ export function Composer({ hero, busy, draft, setDraft, onSend, onStop }: Props)
             {dictation.active ? <Square /> : <Mic className="size-[18px]" />}
           </Button>
           {busy ? (
-            <Button type="button" size="icon-lg" aria-label="Detener respuesta" onClick={onStop} className="rounded-full"><Square className="size-3.5 fill-current" /></Button>
+            <Button type="button" size="icon-lg" aria-label="Detener respuesta" disabled={stopping} onClick={onStop} className="rounded-full"><Square className="size-3.5 fill-current" /></Button>
           ) : (
             <Button type="submit" size="icon-lg" aria-label="Enviar" disabled={!canSend} className="rounded-full disabled:bg-input disabled:opacity-100"><ArrowUp className="size-[18px]" /></Button>
           )}
