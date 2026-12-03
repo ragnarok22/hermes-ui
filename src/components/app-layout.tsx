@@ -157,6 +157,66 @@ function SidebarNavigation({
   )
 }
 
+function SidebarFooter({
+  health,
+  onNavigate,
+}: {
+  health: ReturnType<typeof useServerHealth>
+  onNavigate?: () => void
+}) {
+  const theme = useDemo((state) => state.theme)
+  const toggleTheme = useDemo((state) => state.toggleTheme)
+  const systemDark = useSyncExternalStore(
+    subscribeToTheme,
+    () => window.matchMedia(systemTheme).matches,
+  )
+  const dark = theme ? theme === 'dark' : systemDark
+  const name = useMocks ? mockupData.profile.name : 'Hermes'
+  const status = getServerStatus(health.data, health.error)
+  const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
+  const diagnosticsLabel = `Server diagnostics, ${status.label}`
+
+  return (
+    <div className="relative mt-1 shrink-0 border-t border-sidebar-border pt-2 pr-[50px] group-data-[collapsible=icon]/sidebar:pr-0 group-data-[collapsible=icon]/sidebar:pb-10 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out">
+      <NavLink
+        to="/diagnostics"
+        onClick={onNavigate}
+        className={({ isActive }) =>
+          cn(
+            'flex items-center gap-2.5 overflow-hidden rounded-lg px-2.5 py-2 hover:bg-accent group-data-[collapsible=icon]/sidebar:pl-[3px] group-data-[collapsible=icon]/sidebar:pr-1 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out',
+            isActive && 'bg-accent',
+          )
+        }
+        aria-label={diagnosticsLabel}
+        title={diagnosticsLabel}
+      >
+        <span
+          aria-hidden="true"
+          className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-[13px] font-semibold"
+        >
+          {name[0]}
+        </span>
+        <div className={cn('min-w-0 whitespace-nowrap', sidebarLabelClasses)}>
+          <div className="truncate text-sm font-medium">{name}</div>
+          <div className="flex text-xs text-muted-foreground">
+            <StatusLabel {...status} />
+          </div>
+        </div>
+      </NavLink>
+      <Button
+        variant="ghost"
+        size="icon-lg"
+        aria-label={themeLabel}
+        title={themeLabel}
+        onClick={() => toggleTheme(!dark)}
+        className="absolute right-2.5 bottom-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
+      >
+        {dark ? <Sun /> : <Moon />}
+      </Button>
+    </div>
+  )
+}
+
 function SidebarContent({
   collapsed,
   onToggle,
@@ -195,20 +255,16 @@ function SidebarContent({
   const sessions = useMocks ? demo : history.sessions
   const moreRecent = hasMore && !history.reachedCutoff
   const loadOlder = () => void older.fetchNextPage({ cancelRefetch: false })
-  const theme = useDemo((state) => state.theme)
-  const toggleTheme = useDemo((state) => state.toggleTheme)
-  const systemDark = useSyncExternalStore(
-    subscribeToTheme,
-    () => window.matchMedia(systemTheme).matches,
-  )
-  const dark = theme ? theme === 'dark' : systemDark
-  const name = useMocks ? mockupData.profile.name : 'Hermes'
-  const status = getServerStatus(health.data, health.error)
   const toggleRef = useRef<HTMLButtonElement>(null)
-  const toggleLabel =
-    collapsed === undefined ? 'Close sidebar' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'
-  const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
-  const diagnosticsLabel = `Server diagnostics, ${status.label}`
+  const desktopToggle =
+    collapsed === undefined
+      ? undefined
+      : { 'aria-controls': 'desktop-sidebar', 'aria-expanded': !collapsed }
+  const toggleLabel = collapsed
+    ? 'Expand sidebar'
+    : desktopToggle
+      ? 'Collapse sidebar'
+      : 'Close sidebar'
 
   return (
     <div className="flex h-full w-full flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar px-2 pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))] [scrollbar-width:none]">
@@ -230,8 +286,7 @@ function SidebarContent({
           variant="ghost"
           size="icon-lg"
           aria-label={toggleLabel}
-          aria-expanded={collapsed === undefined ? undefined : !collapsed}
-          aria-controls={collapsed === undefined ? undefined : 'desktop-sidebar'}
+          {...desktopToggle}
           title={toggleLabel}
           onClick={onToggle}
           className="absolute top-1 right-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
@@ -340,43 +395,7 @@ function SidebarContent({
         </div>
       </nav>
 
-      <div className="relative mt-1 shrink-0 border-t border-sidebar-border pt-2 pr-[50px] group-data-[collapsible=icon]/sidebar:pr-0 group-data-[collapsible=icon]/sidebar:pb-10 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out">
-        <NavLink
-          to="/diagnostics"
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            cn(
-              'flex items-center gap-2.5 overflow-hidden rounded-lg px-2.5 py-2 hover:bg-accent group-data-[collapsible=icon]/sidebar:pl-[3px] group-data-[collapsible=icon]/sidebar:pr-1 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out',
-              isActive && 'bg-accent',
-            )
-          }
-          aria-label={diagnosticsLabel}
-          title={diagnosticsLabel}
-        >
-          <span
-            aria-hidden="true"
-            className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-[13px] font-semibold"
-          >
-            {name[0]}
-          </span>
-          <div className={cn('min-w-0 whitespace-nowrap', sidebarLabelClasses)}>
-            <div className="truncate text-sm font-medium">{name}</div>
-            <div className="flex text-xs text-muted-foreground">
-              <StatusLabel {...status} />
-            </div>
-          </div>
-        </NavLink>
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label={themeLabel}
-          title={themeLabel}
-          onClick={() => toggleTheme(!dark)}
-          className="absolute right-2.5 bottom-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
-        >
-          {dark ? <Sun /> : <Moon />}
-        </Button>
-      </div>
+      <SidebarFooter health={health} onNavigate={onNavigate} />
     </div>
   )
 }
