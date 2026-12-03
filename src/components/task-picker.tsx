@@ -72,10 +72,6 @@ export function TaskPicker({
             placeholder={allowCustom ? 'Search or enter…' : 'Search…'}
             value={search}
             onValueChange={setSearch}
-            onKeyDown={(event) => {
-              // cmdk handles Enter to select an option.
-              if (event.key === 'Enter') event.preventDefault()
-            }}
           />
           <CommandList className="max-h-[min(15rem,calc(var(--radix-popover-content-available-height)-3.5rem))] overscroll-contain">
             {!showCustom && <CommandEmpty>No matches.</CommandEmpty>}

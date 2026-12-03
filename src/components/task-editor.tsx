@@ -1,17 +1,23 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { ChevronRight, CircleHelp, X } from 'lucide-react'
 import { useId, useState } from 'react'
 import { jobsKey, saveJob, useJobDeliveryTargets, type HermesJob, type JobFields } from '@/api/jobs'
 import { modelKey, useModels } from '@/api/models'
 import { useSkills } from '@/api/skills'
 import { RequestState } from '@/components/request-state'
+import { TaskPicker } from '@/components/task-picker'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 
 const fieldClass =
   'min-h-10 w-full min-w-0 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
-const hintClass = 'text-xs font-normal leading-relaxed text-muted-foreground'
-const zones = Intl.supportedValuesOf('timeZone')
+const timezoneOptions = [
+  { value: '', label: 'Profile default' },
+  ...['UTC', ...Intl.supportedValuesOf('timeZone')].map((zone) => ({ value: zone, label: zone })),
+]
 
 function readFields(job?: HermesJob): JobFields {
   const schedule = job?.schedule
@@ -48,6 +54,27 @@ function skillsFromText(text: string) {
   ]
 }
 
+function FieldHelp({ label, children }: { label: string; children: string }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          aria-label={label}
+          className="size-6 text-muted-foreground"
+        >
+          <CircleHelp aria-hidden="true" className="size-3.5" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" aria-label={label} className="w-60 text-xs leading-relaxed">
+        {children}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 export function TaskEditor({
   job,
   onClose,
@@ -59,11 +86,8 @@ export function TaskEditor({
 }) {
   const [initial] = useState(() => readFields(job))
   const [draft, setDraft] = useState(initial)
-  const [skillText, setSkillText] = useState(() => initial.skills.join(', '))
-  const timezoneList = useId()
-  const targetsList = useId()
-  const scheduleHint = useId()
-  const deliveryHint = useId()
+  const scheduleId = useId()
+  const scriptModeId = useId()
   const targets = useJobDeliveryTargets()
   const advanced = targets.data !== undefined
   const scriptOnly = Boolean(draft.no_agent)
@@ -86,7 +110,7 @@ export function TaskEditor({
   const schedule = draft.schedule.trim()
   const deliver = draft.deliver.trim() || 'local'
   const script = draft.script?.trim() || null
-  const skills = skillsFromText(skillText)
+  const skills = draft.skills
   const fields: Partial<JobFields> = {
     name,
     schedule,
@@ -141,10 +165,35 @@ export function TaskEditor({
   const currentModel = selectedModel
     ? modelKey({ provider: draft.provider ?? '', model: selectedModel })
     : ''
-  const providers = (models.data?.providers ?? []).filter(({ models }) => models.length)
-  const missingModel =
-    selectedModel &&
-    !providers.some(({ slug, models }) => draft.provider === slug && models.includes(selectedModel))
+  const modelOptions = [
+    { value: '', label: 'Hermes default' },
+    ...(models.data?.providers ?? []).flatMap(({ slug, name, models }) =>
+      models.map((model) => ({
+        value: modelKey({ provider: slug, model }),
+        label: model,
+        detail: name,
+      })),
+    ),
+  ]
+  if (selectedModel && !modelOptions.some(({ value }) => value === currentModel)) {
+    modelOptions.push({
+      value: currentModel,
+      label: selectedModel,
+      detail: draft.provider ?? undefined,
+    })
+  }
+  const deliveryOptions = [
+    { value: 'local', label: 'Local only' },
+    ...(targets.data ?? [])
+      .filter(
+        ({ id, home_target_set }) =>
+          id !== 'local' && home_target_set === true && (!scriptOnly || !id.startsWith('bot-chat')),
+      )
+      .map(({ id, name }) => ({ value: id, label: name })),
+  ]
+  const skillOptions = (installed.data ?? [])
+    .filter(({ name }) => !skills.includes(name))
+    .map(({ name }) => ({ value: name, label: name }))
 
   return (
     <Dialog
@@ -154,22 +203,22 @@ export function TaskEditor({
       }}
     >
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto p-5 sm:max-w-xl sm:p-6"
+        className="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto p-5 sm:max-w-lg sm:p-6"
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           trigger?.focus()
         }}
       >
-        <header className="space-y-2 pr-7">
+        <header className="pr-7">
           <DialogTitle className="text-xl font-semibold">
             {job ? 'Edit task' : 'New task'}
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="sr-only">
             Set when Hermes runs, what it does, and where the result goes.
           </DialogDescription>
         </header>
         <form
-          className="grid gap-5"
+          className="grid gap-4"
           onSubmit={(event) => {
             event.preventDefault()
             if (canSave) submit.mutate(changes)
@@ -187,210 +236,180 @@ export function TaskEditor({
                 onChange={(event) => set('name', event.target.value)}
               />
             </label>
-            <div className="grid items-start gap-4 sm:grid-cols-2">
-              <label className="grid gap-1.5 font-medium">
-                Schedule
+            <div className="grid items-end gap-3 sm:grid-cols-2">
+              <div className="grid min-w-0 gap-1 font-medium">
+                <div className="flex items-center gap-1">
+                  <label htmlFor={scheduleId}>Schedule</label>
+                  <FieldHelp label="Schedule examples">
+                    Try “weekdays at 9am”, “in 30m”, or a cron expression.
+                  </FieldHelp>
+                </div>
                 <input
+                  id={scheduleId}
                   className={fieldClass}
                   required
-                  aria-describedby={scheduleHint}
                   placeholder="weekdays at 9am"
                   value={draft.schedule}
                   onChange={(event) => set('schedule', event.target.value)}
                 />
-                <span id={scheduleHint} className={hintClass}>
-                  Try “weekdays at 9am”, “in 30m”, or a cron expression.
-                </span>
-              </label>
+              </div>
+              <div className="grid min-w-0 gap-1.5 font-medium">
+                <span>Time zone</span>
+                <TaskPicker
+                  label="Time zone"
+                  value={draft.timezone ?? ''}
+                  options={timezoneOptions}
+                  onSelect={(zone) => set('timezone', zone || null)}
+                  allowCustom
+                />
+              </div>
+            </div>
+            {scriptOnly ? (
               <label className="grid gap-1.5 font-medium">
-                Time zone
+                Script file
                 <input
                   className={fieldClass}
-                  list={timezoneList}
-                  placeholder="Inherit profile time zone"
-                  value={draft.timezone ?? ''}
-                  onChange={(event) => set('timezone', event.target.value)}
+                  required={!initial.no_agent}
+                  readOnly={!advanced}
+                  placeholder="report.sh"
+                  value={draft.script ?? ''}
+                  onChange={(event) => set('script', event.target.value)}
                 />
-                <datalist id={timezoneList}>
-                  <option value="UTC" />
-                  {zones.map((zone) => (
-                    <option key={zone} value={zone} />
-                  ))}
-                </datalist>
-                <span className={hintClass}>
-                  For clock-based schedules. For example, Europe/Madrid.
-                </span>
               </label>
-            </div>
-            <div className="grid gap-4 border-y py-4">
-              {advanced && (
-                <label className="flex items-center gap-2.5 font-medium">
-                  <input
-                    className="size-4 accent-primary"
-                    type="checkbox"
-                    checked={scriptOnly}
-                    onChange={(event) => set('no_agent', event.target.checked)}
+            ) : (
+              <label className="grid gap-1.5 font-medium">
+                Instructions
+                <textarea
+                  className={cn(fieldClass, 'min-h-20 resize-y')}
+                  maxLength={5000}
+                  placeholder="What should Hermes do?"
+                  value={draft.prompt}
+                  onChange={(event) => set('prompt', event.target.value)}
+                />
+              </label>
+            )}
+            <div className={cn('grid items-start gap-3', !scriptOnly && 'sm:grid-cols-2')}>
+              {!scriptOnly && (
+                <div className="grid min-w-0 gap-1.5">
+                  <span className="flex min-h-6 items-center font-medium">Skills</span>
+                  <TaskPicker
+                    label="Skills"
+                    placeholder="Add skills"
+                    options={skillOptions}
+                    onSelect={(value) =>
+                      set('skills', [...new Set([...skills, ...skillsFromText(value)])])
+                    }
+                    allowCustom
                   />
-                  Run a script only
-                </label>
-              )}
-              {scriptOnly ? (
-                <label className="grid gap-1.5 font-medium">
-                  Script file
-                  <input
-                    className={fieldClass}
-                    required={!initial.no_agent}
-                    readOnly={!advanced}
-                    placeholder="report.sh"
-                    value={draft.script ?? ''}
-                    onChange={(event) => set('script', event.target.value)}
-                  />
-                  <span className={hintClass}>
-                    Enter a file already in this Hermes profile’s scripts directory. Hermes sends
-                    its output without calling a model.
-                  </span>
-                </label>
-              ) : (
-                <>
-                  <label className="grid gap-1.5 font-medium">
-                    Instructions
-                    <textarea
-                      className={cn(fieldClass, 'min-h-20 resize-y')}
-                      maxLength={5000}
-                      placeholder="Summarize anything that needs my attention."
-                      value={draft.prompt}
-                      onChange={(event) => set('prompt', event.target.value)}
-                    />
-                    <span className={hintClass}>
-                      Provide instructions or attach at least one skill.
-                    </span>
-                  </label>
-                  <div className="grid gap-1.5">
-                    <label className="grid gap-1.5 font-medium">
-                      Skills
-                      <input
-                        className={fieldClass}
-                        placeholder="skill-one, skill-two"
-                        value={skillText}
-                        onChange={(event) => setSkillText(event.target.value)}
-                      />
-                      <span className={hintClass}>
-                        Separate skill names with commas. Hermes loads them in that order.
-                      </span>
-                    </label>
-                    {Boolean(installed.data?.length) && (
-                      <select
-                        aria-label="Add an installed skill"
-                        className={cn(fieldClass, 'w-fit max-w-full')}
-                        value=""
-                        onChange={(event) =>
-                          setSkillText([...skills, event.target.value].join(', '))
-                        }
-                      >
-                        <option value="" disabled>
-                          Add an installed skill
-                        </option>
-                        {installed.data
-                          ?.filter(({ name }) => !skills.includes(name))
-                          .map(({ name }) => (
-                            <option key={name} value={name}>
-                              {name}
-                            </option>
-                          ))}
-                      </select>
-                    )}
-                  </div>
-                  {advanced ? (
-                    <label className="grid gap-1.5 font-medium">
-                      Model
-                      <select
-                        className={fieldClass}
-                        value={currentModel}
-                        onChange={(event) => {
-                          const [provider, model] = JSON.parse(
-                            event.target.value || '[null,null]',
-                          ) as [string | null, string | null]
-                          setDraft((current) => ({ ...current, model, provider }))
-                        }}
-                      >
-                        <option value="">Use Hermes default</option>
-                        {missingModel && (
-                          <option value={currentModel}>
-                            {draft.model}
-                            {draft.provider ? ` · ${draft.provider}` : ''}
-                          </option>
-                        )}
-                        {providers.map(({ slug, name, models }) => (
-                          <optgroup key={slug} label={name}>
-                            {models.map((model) => (
-                              <option key={model} value={modelKey({ provider: slug, model })}>
-                                {model}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </select>
-                      <span className={hintClass}>
-                        {models.isLoading
-                          ? 'Loading available models…'
-                          : models.isError
-                            ? 'Could not load the model catalog.'
-                            : 'Choose a model to pin it to this task.'}
-                      </span>
-                    </label>
-                  ) : (
-                    job?.model && (
-                      <p className="text-sm [overflow-wrap:anywhere]">
-                        <span className="font-medium">Pinned model:</span> {job.model}
-                        {job.provider ? ` · ${job.provider}` : ''}
-                      </p>
-                    )
+                  {skills.length > 0 && (
+                    <ul
+                      aria-label="Selected skills in load order"
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      {skills.map((skill) => (
+                        <li
+                          key={skill}
+                          className="flex min-w-0 max-w-full items-center rounded-md bg-muted pl-2 text-xs"
+                        >
+                          <span className="truncate" title={skill}>
+                            {skill}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={`Remove ${skill}`}
+                            className="hover:bg-background/70"
+                            onClick={() =>
+                              set(
+                                'skills',
+                                skills.filter((name) => name !== skill),
+                              )
+                            }
+                          >
+                            <X aria-hidden="true" className="size-3" />
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
-                </>
+                </div>
               )}
-              {!advanced && (
-                <p role="status" className={hintClass}>
-                  {targets.isLoading
-                    ? 'Checking for Dashboard features…'
-                    : 'Connect the Hermes Dashboard to configure scripts and model pins.'}
-                </p>
-              )}
+              <div className="grid min-w-0 gap-1.5 font-medium">
+                <div className="flex min-h-6 items-center gap-1">
+                  <span>Deliver to</span>
+                  {!advanced && !targets.isLoading && (
+                    <FieldHelp label="Delivery options">
+                      Connect the Hermes Dashboard to choose a configured channel.
+                    </FieldHelp>
+                  )}
+                </div>
+                <TaskPicker
+                  label="Deliver to"
+                  value={deliver}
+                  options={deliveryOptions}
+                  onSelect={(target) => set('deliver', target)}
+                />
+                {invalidScriptDelivery && (
+                  <p role="alert" className="text-xs font-normal text-destructive">
+                    Choose Local only or a messaging channel.
+                  </p>
+                )}
+              </div>
             </div>
-            <label className="grid gap-1.5 font-medium">
-              Deliver to
-              <input
-                className={fieldClass}
-                list={targetsList}
-                aria-describedby={deliveryHint}
-                placeholder="local"
-                value={draft.deliver}
-                onChange={(event) => set('deliver', event.target.value)}
-              />
-              <datalist id={targetsList}>
-                <option value="local">Local (save only)</option>
-                <option value="all">All configured channels</option>
-                {targets.data
-                  ?.filter(
-                    ({ id, home_target_set }) =>
-                      id !== 'local' &&
-                      home_target_set &&
-                      (!scriptOnly || !id.startsWith('bot-chat')),
-                  )
-                  .map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-              </datalist>
-              <span
-                id={deliveryHint}
-                className={cn(hintClass, invalidScriptDelivery && 'text-destructive')}
+            {(advanced || selectedModel) && (
+              <details
+                className="group border-t pt-2"
+                open={Boolean(initial.no_agent || initial.model) || undefined}
               >
-                {invalidScriptDelivery
-                  ? 'Choose Local or a messaging channel for a script-only task.'
-                  : 'Use “local” to save only, or enter a configured channel, such as telegram:123456. Separate multiple destinations with commas.'}
-              </span>
-            </label>
+                <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-md py-1.5 text-sm text-muted-foreground focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                  <ChevronRight aria-hidden="true" className="size-4 group-open:rotate-90" />
+                  Advanced
+                </summary>
+                <div className="mt-2 grid gap-3">
+                  {advanced && (
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-1">
+                        <label htmlFor={scriptModeId} className="font-medium">
+                          Script only
+                        </label>
+                        <FieldHelp label="Script-only tasks">
+                          Use a file from this profile’s scripts directory. No model is called.
+                        </FieldHelp>
+                      </div>
+                      <Switch
+                        id={scriptModeId}
+                        checked={scriptOnly}
+                        onCheckedChange={(checked) => set('no_agent', checked)}
+                      />
+                    </div>
+                  )}
+                  {!scriptOnly && (
+                    <div className="grid min-w-0 gap-1.5 font-medium">
+                      <span>Model</span>
+                      {advanced ? (
+                        <TaskPicker
+                          label="Model"
+                          value={currentModel}
+                          options={modelOptions}
+                          onSelect={(value) => {
+                            const [provider, model] = JSON.parse(value || '[null,null]') as [
+                              string | null,
+                              string | null,
+                            ]
+                            setDraft((current) => ({ ...current, model, provider }))
+                          }}
+                        />
+                      ) : (
+                        <p className="font-normal wrap-anywhere text-muted-foreground">
+                          {selectedModel}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </details>
+            )}
           </fieldset>
           <RequestState error={submit.error} />
           <div className="flex justify-end gap-2">
