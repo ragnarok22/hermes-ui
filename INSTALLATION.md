@@ -104,7 +104,7 @@ For GitHub notifications, select **Watch → Custom → Releases** on the [repos
 
 Maintainers push a new `v`-prefixed, Docker-compatible tag from a commit containing the release workflow. A tag like `v1.2.3` updates `stable` and becomes the latest GitHub Release. Tags like `v1.3.0-beta.1` or `v1.3.0-rc.1` publish only their own image tag and are marked as prereleases.
 
-The workflow checks anonymous access to the image before publishing the GitHub Release with generated notes and `compose.yaml` attached. To add a release description above the generated notes, put it in the annotated tag's message. GitHub creates the package as private on its first push: make the package public in its settings, then rerun the failed workflow.
+The workflow checks anonymous access to the image before publishing the GitHub Release with generated notes and `compose.yaml` attached. To add a Markdown description above the generated notes, use an annotated tag: `git tag -a v1.2.3 --cleanup=verbatim -F release-notes.md`. GitHub creates the package as private on its first push: make the package public in its settings, then rerun the failed workflow.
 
 ## Node.js
 
