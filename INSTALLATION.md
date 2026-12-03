@@ -92,11 +92,15 @@ docker compose pull && docker compose up -d
 
 The default `stable` tag tracks the latest stable image. To pin a specific release, set `HERMES_UI_TAG` in the Compose project's `.env` to a published tag such as `v1.2.3`. To upgrade a pinned install, change that tag before running the update command. The `hermes-ui-config` volume retains the gateway connection.
 
+To try a preview, download `compose.yaml` from its prerelease page or pin your existing install to its tag, such as `v1.3.0-beta.1`.
+
 For new-version notifications, select **Watch → Custom → Releases** on the [GitHub repository](https://github.com/ragnarok22/hermes-ui). Releases are announced after their Docker images are publicly accessible.
 
 ### Publish a release
 
-Maintainers push a new stable tag in the form `vX.Y.Z` from a commit containing the release workflow. The workflow publishes the versioned image and `stable` on GHCR, checks anonymous access, then publishes the GitHub Release with generated notes and `compose.yaml` attached. GitHub creates the package as private on its first push: make the package public in its settings, then rerun the failed workflow.
+Maintainers push a new `v`-prefixed, Docker-compatible tag from a commit containing the release workflow. A tag like `v1.2.3` updates `stable` and becomes the latest GitHub Release. Tags like `v1.3.0-beta.1` or `v1.3.0-rc.1` publish only their own image tag and are marked as prereleases.
+
+The workflow checks anonymous access to the image before publishing the GitHub Release with generated notes and `compose.yaml` attached. GitHub creates the package as private on its first push: make the package public in its settings, then rerun the failed workflow.
 
 ## Node.js
 

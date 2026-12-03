@@ -3,7 +3,7 @@ name: Release
 on:
   push:
     tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v*'
 
 concurrency: release
 
@@ -29,21 +29,40 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::Expected a stable version tag in the form vX.Y.Z."
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[a-zA-Z0-9_.-]{1,127}$ ]]; then
+            echo "::error::Expected a Docker-compatible tag starting with v."
             exit 1
           fi
 
           releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-            --jq '.[] | select(.prerelease == false) | [.tag_name, .draft] | @tsv')
-          published_versions=$(awk '$2 == "false" && $1 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ {print $1}' <<< "$releases")
-          newest=$(printf '%s\n' "$published_versions" "$GITHUB_REF_NAME" | sort -V | tail -n 1)
-          if [[ "$newest" != "$GITHUB_REF_NAME" ]] || grep -Fxq "$GITHUB_REF_NAME" <<< "$published_versions"; then
-            echo "::error::The tag must be newer than every published stable release."
+            --jq '.[] | [.tag_name, .draft, .prerelease] | @tsv')
+          release_states=$(cut -f1,2 <<< "$releases")
+          if grep -Fxq "$GITHUB_REF_NAME"$'\tfalse' <<< "$release_states"; then
+            echo "::error::A release for this tag is already published."
             exit 1
           fi
 
-          if grep -Fxq "$GITHUB_REF_NAME"$'\ttrue' <<< "$releases"; then
+          stable=false
+          tags=("$IMAGE:$GITHUB_REF_NAME")
+          if [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            published_versions=$(awk '$2 == "false" && $3 == "false" && $1 ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ {print $1}' <<< "$releases")
+            newest=$(printf '%s\n' "$published_versions" "$GITHUB_REF_NAME" | sort -V | tail -n 1)
+            if [[ "$newest" != "$GITHUB_REF_NAME" ]]; then
+              echo "::error::The tag must be newer than every published stable release."
+              exit 1
+            fi
+            stable=true
+            tags+=("$IMAGE:stable")
+          fi
+
+          {
+            echo "stable=$stable"
+            echo 'tags<<EOF'
+            printf '%s\n' "${tags[@]}"
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+
+          if grep -Fxq "$GITHUB_REF_NAME"$'\ttrue' <<< "$release_states"; then
             echo "draft_exists=true" >> "$GITHUB_OUTPUT"
           fi
 
@@ -67,30 +86,37 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ env.IMAGE }}:${{ github.ref_name }}
-            ${{ env.IMAGE }}:stable
+          tags: ${{ steps.release.outputs.tags }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ github.ref_name }}
             org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Verify public image access
+        env:
+          RELEASE_IMAGES: ${{ steps.release.outputs.tags }}
         run: |
           docker logout ghcr.io
-          if ! docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" ||
-             ! docker buildx imagetools inspect "$IMAGE:stable"; then
-            echo "::error::Check that the GHCR package is public, then rerun this workflow."
-            exit 1
-          fi
+          while IFS= read -r image; do
+            if ! docker buildx imagetools inspect "$image"; then
+              echo "::error::Check that the GHCR package is public, then rerun this workflow."
+              exit 1
+            fi
+          done <<< "$RELEASE_IMAGES"
 
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           DRAFT_EXISTS: ${{ steps.release.outputs.draft_exists }}
+          PRERELEASE: ${{ steps.release.outputs.stable != 'true' }}
+          LATEST: ${{ steps.release.outputs.stable }}
         run: |
+          if [[ "$PRERELEASE" == 'true' ]]; then
+            sed -i "s/HERMES_UI_TAG:-stable/HERMES_UI_TAG:-$GITHUB_REF_NAME/" compose.yaml
+          fi
           if [[ "$DRAFT_EXISTS" != 'true' ]]; then
-            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes --title "$GITHUB_REF_NAME"
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
+              --title "$GITHUB_REF_NAME" --prerelease="$PRERELEASE"
           fi
           gh release upload "$GITHUB_REF_NAME" compose.yaml --clobber
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease="$PRERELEASE" --latest="$LATEST"
