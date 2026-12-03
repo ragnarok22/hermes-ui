@@ -3,6 +3,10 @@ import type { ModelInventory, ModelSelection } from '@/api/models'
 // Hermes doesn't identify the active plan on these routes. Some accept API keys
 // for subscriptions too, so a key or a catalog price alone doesn't prove metered billing.
 const ambiguousOrIncludedProviders = new Set([
+  'alibaba-coding-plan',
+  'alibaba-coding-plan-cn',
+  'alibaba-token-plan',
+  'alibaba-token-plan-cn',
   'kimi-coding',
   'kimi-coding-cn',
   'kimi-for-coding',

@@ -22,6 +22,7 @@ import { isMeteredProvider } from '@/lib/model-billing'
 import { mockupData } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
 import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
+import { ProviderLogo } from './provider-logo'
 
 type ModelOption = {
   id: string
@@ -34,12 +35,11 @@ type ModelOption = {
 type ModelGroup = { id: string; label: string; options: ModelOption[] }
 
 const demoGroups: ModelGroup[] = [
-  ...new Set(mockupData.models.map(({ provider }) => provider)),
-].map((provider) => ({
-  id: provider,
-  label: provider,
-  options: mockupData.models.filter((model) => model.provider === provider),
-}))
+  ...new Set(mockupData.models.map(({ providerId }) => providerId)),
+].map((id) => {
+  const options = mockupData.models.filter((model) => model.providerId === id)
+  return { id, label: options[0].provider, options }
+})
 
 function priceLabel(pricing: ModelPricing | undefined) {
   if (!pricing) return
@@ -122,7 +122,11 @@ export const ModelPicker = memo(function ModelPicker({
     selected,
     catalog.data,
   )
+  const currentGroup = current && groups.find(({ options }) => options.includes(current))
   const name = current?.name || selected?.model || value || catalog.data?.model || 'Default model'
+  const triggerLabel = currentGroup
+    ? `Model: ${name}, provider: ${currentGroup.label}`
+    : `Model: ${name}`
   const emptyLabel = catalog.isLoading
     ? 'Loading models…'
     : catalog.isError
@@ -150,9 +154,10 @@ export const ModelPicker = memo(function ModelPicker({
       <PopoverTrigger asChild>
         <Button
           variant="ghost"
-          aria-label={'Model: ' + name}
+          aria-label={triggerLabel}
           className="h-[38px] max-w-full gap-1.5 rounded-[10px] px-2.5 text-base md:text-[17px]"
         >
+          <ProviderLogo provider={currentGroup?.id ?? selected?.provider} />
           <span className="font-semibold">Hermes</span>
           <span className="min-w-0 truncate font-normal text-muted-foreground sm:hidden">
             {current?.shortName ?? name}
@@ -175,7 +180,16 @@ export const ModelPicker = memo(function ModelPicker({
           <CommandList label="Models" className="max-h-88 overscroll-contain">
             <CommandEmpty>{emptyLabel}</CommandEmpty>
             {groups.map((group) => (
-              <CommandGroup key={group.id} value={group.id} heading={group.label}>
+              <CommandGroup
+                key={group.id}
+                value={group.id}
+                heading={
+                  <span className="flex items-center gap-2">
+                    <ProviderLogo provider={group.id} />
+                    {group.label}
+                  </span>
+                }
+              >
                 {group.options.map((model) => (
                   <CommandItem
                     key={model.id}

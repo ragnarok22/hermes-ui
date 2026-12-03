@@ -55,10 +55,34 @@ export type Job = {
 }
 
 const models = [
-  { id: 'claude', name: 'Claude Sonnet 5.5', shortName: 'Sonnet 5.5', provider: 'Anthropic' },
-  { id: 'hermes', name: 'Hermes 4 405B', shortName: 'Hermes 4 405B', provider: 'Nous Portal' },
-  { id: 'gpt', name: 'GPT-5', shortName: 'GPT-5', provider: 'OpenRouter' },
-  { id: 'qwen', name: 'Qwen 3 32B', shortName: 'Qwen 3 32B', provider: 'Local · Ollama' },
+  {
+    id: 'claude',
+    name: 'Claude Sonnet 5.5',
+    shortName: 'Sonnet 5.5',
+    provider: 'Anthropic',
+    providerId: 'anthropic',
+  },
+  {
+    id: 'hermes',
+    name: 'Hermes 4 405B',
+    shortName: 'Hermes 4 405B',
+    provider: 'Nous Portal',
+    providerId: 'nous',
+  },
+  {
+    id: 'gpt',
+    name: 'GPT-5',
+    shortName: 'GPT-5',
+    provider: 'OpenRouter',
+    providerId: 'openrouter',
+  },
+  {
+    id: 'qwen',
+    name: 'Qwen 3 32B',
+    shortName: 'Qwen 3 32B',
+    provider: 'Local · Ollama',
+    providerId: 'ollama',
+  },
 ]
 
 const suggestions = [
