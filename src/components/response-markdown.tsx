@@ -1,5 +1,6 @@
 import Markdown, { type Components } from 'react-markdown'
 import { Link } from 'react-router-dom'
+import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import type { CitationSource } from '@/lib/chat-types'
 import { rehypeCitations } from '@/lib/citations'
@@ -72,7 +73,7 @@ export function ResponseMarkdown({ text, sources }: { text: string; sources?: Ci
     <div className="prose min-w-0 max-w-none [overflow-wrap:anywhere] prose-p:my-0 prose-p:leading-[1.65] prose-p:[&+p]:mt-3 prose-code:rounded-md prose-code:bg-muted prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none dark:prose-invert">
       <Markdown
         components={components}
-        remarkPlugins={[remarkGfm]}
+        remarkPlugins={[remarkGfm, remarkBreaks]}
         rehypePlugins={[[rehypeCitations, sources]]}
         skipHtml
       >

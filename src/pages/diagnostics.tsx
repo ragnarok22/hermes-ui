@@ -139,23 +139,19 @@ function DiagnosticCheck({
   )
 }
 
-function VersionDetails({
+type VersionName = 'Hermes Agent' | 'Hermes UI'
+
+function VersionUpdateActions({
   name,
   installed,
-  release,
-  checking,
+  update,
 }: {
-  name: 'Hermes Agent' | 'Hermes UI'
+  name: VersionName
   installed?: string
-  release?: Release | null
-  checking: boolean
+  update: Release
 }) {
-  const available = isUpdateAvailable(installed, release?.version)
-  const update = available ? release : undefined
-  const upToDate = available === false
-  const tone = update ? 'warning' : upToDate ? 'healthy' : 'neutral'
   const updateDraft =
-    name === 'Hermes UI' && installed && update
+    name === 'Hermes UI' && installed
       ? [
           `Please update my Hermes UI installation from ${installed} to ${update.version}.`,
           `Release notes: ${update.url}`,
@@ -164,6 +160,45 @@ function VersionDetails({
           'If you cannot identify the installation or access its host, ask for the missing details or give me the steps to run myself.',
         ].join('\n')
       : undefined
+
+  return (
+    <div className="flex flex-col items-end gap-1.5">
+      {updateDraft && (
+        <Button asChild className="rounded-full px-3">
+          <Link to="/" state={{ draft: updateDraft }} aria-label="Update Hermes UI">
+            <ArrowUp aria-hidden="true" />
+            Update
+          </Link>
+        </Button>
+      )}
+      <a
+        href={update.url}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={`View ${name} release notes for ${update.version}`}
+        className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
+      >
+        Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
+      </a>
+    </div>
+  )
+}
+
+function VersionDetails({
+  name,
+  installed,
+  release,
+  checking,
+}: {
+  name: VersionName
+  installed?: string
+  release?: Release | null
+  checking: boolean
+}) {
+  const available = isUpdateAvailable(installed, release?.version)
+  const update = available ? release : undefined
+  const upToDate = available === false
+  const tone = update ? 'warning' : upToDate ? 'healthy' : 'neutral'
 
   let label = 'Could not check for updates'
   if (update) label = `Update available · ${update.version}`
@@ -191,29 +226,7 @@ function VersionDetails({
         </div>
         {update && status}
       </div>
-      {update ? (
-        <div className="flex flex-col items-end gap-1.5">
-          {updateDraft && (
-            <Button asChild className="rounded-full px-3">
-              <Link to="/" state={{ draft: updateDraft }} aria-label="Update Hermes UI">
-                <ArrowUp aria-hidden="true" />
-                Update
-              </Link>
-            </Button>
-          )}
-          <a
-            href={update.url}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={`View ${name} release notes for ${update.version}`}
-            className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
-          >
-            Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
-          </a>
-        </div>
-      ) : (
-        status
-      )}
+      {update ? <VersionUpdateActions name={name} installed={installed} update={update} /> : status}
     </li>
   )
 }

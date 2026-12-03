@@ -35,6 +35,55 @@ const statusLabels = {
 }
 const internalFrame = /(?:node_modules|node:internal|site-packages)/
 
+function ToolResultPreview({
+  output,
+  status,
+  trace,
+}: {
+  output?: string
+  status: ToolCall['status']
+  trace?: ReturnType<typeof describeToolError>['trace']
+}) {
+  if (trace) {
+    return (
+      <pre
+        aria-label="Stack trace"
+        tabIndex={0}
+        className="max-h-64 overflow-auto rounded-lg bg-muted/70 p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
+      >
+        <code>
+          {trace.message && <span className="text-destructive">{trace.message + '\n'}</span>}
+          {trace.frames.map((frame, index) => (
+            <span
+              key={index}
+              className={internalFrame.test(frame) ? 'text-muted-foreground' : undefined}
+            >
+              {frame + '\n'}
+            </span>
+          ))}
+        </code>
+      </pre>
+    )
+  }
+
+  if (output) {
+    return (
+      <CodeBlock
+        code={output}
+        language="text"
+        label={status === 'failed' ? 'Error preview' : 'Output preview'}
+        compact
+      />
+    )
+  }
+
+  if (status === 'failed' || status === 'completed') {
+    return <p className="text-xs text-muted-foreground">Result preview unavailable.</p>
+  }
+
+  return null
+}
+
 function ToolRow({ tool, running }: { tool: ToolCall; running: boolean }) {
   const status = !running && tool.status === 'running' ? 'unconfirmed' : tool.status
   const error = status === 'failed' && tool.output ? describeToolError(tool.output) : undefined
@@ -63,36 +112,7 @@ function ToolRow({ tool, running }: { tool: ToolCall; running: boolean }) {
         {tool.input && (
           <CodeBlock code={tool.input} language="text" label="Input preview" compact />
         )}
-        {error?.trace ? (
-          <pre
-            aria-label="Stack trace"
-            tabIndex={0}
-            className="max-h-64 overflow-auto rounded-lg bg-muted/70 p-3 font-mono text-xs whitespace-pre-wrap wrap-anywhere"
-          >
-            <code>
-              {error.trace.message && (
-                <span className="text-destructive">{error.trace.message + '\n'}</span>
-              )}
-              {error.trace.frames.map((frame, index) => (
-                <span
-                  key={index}
-                  className={internalFrame.test(frame) ? 'text-muted-foreground' : undefined}
-                >
-                  {frame + '\n'}
-                </span>
-              ))}
-            </code>
-          </pre>
-        ) : tool.output ? (
-          <CodeBlock
-            code={tool.output}
-            language="text"
-            label={status === 'failed' ? 'Error preview' : 'Output preview'}
-            compact
-          />
-        ) : status === 'failed' || status === 'completed' ? (
-          <p className="text-xs text-muted-foreground">Result preview unavailable.</p>
-        ) : null}
+        <ToolResultPreview output={tool.output} status={status} trace={error?.trace} />
       </TraceCollapsibleContent>
     </TraceCollapsible>
   )

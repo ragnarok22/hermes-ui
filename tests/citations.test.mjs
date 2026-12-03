@@ -3,6 +3,7 @@ import test from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown from 'react-markdown'
+import remarkBreaks from 'remark-breaks'
 import remarkGfm from 'remark-gfm'
 import { readChatHistory } from '../src/lib/chat-history.ts'
 import { rehypeCitations } from '../src/lib/citations.ts'
@@ -17,7 +18,7 @@ function render(text, sources) {
     createElement(
       Markdown,
       {
-        remarkPlugins: [remarkGfm],
+        remarkPlugins: [remarkGfm, remarkBreaks],
         rehypePlugins: [[rehypeCitations, sources]],
         components: {
           span({ node }) {
@@ -90,6 +91,19 @@ test('turns parenthesized hostname links into citations without changing ordinar
   assert.ok(html.includes(`<a href="${url}">example.com</a>`))
   assert.ok(html.includes(`(<a href="${url}">View the data</a>)`))
   assert.ok(html.includes(`(<a href="${url}">other.example</a>)`))
+})
+
+test('keeps adjacent lines readable with an inline citation on the last line', () => {
+  const url = 'https://example.com/history'
+  const { html, citations } = render(
+    `Enero — 100\nFebrero — 200\nMarzo — 300 ([example.com](${url}))`,
+  )
+
+  assert.equal(
+    html,
+    '<p>Enero — 100<br/>\nFebrero — 200<br/>\nMarzo — 300 <span>Citation</span></p>',
+  )
+  assert.equal(citations[0].sources[0].url, url)
 })
 
 test('resolves only the matching sources from a saved message and rejects unsafe URLs', () => {
