@@ -1,6 +1,6 @@
-import { Clock } from 'lucide-react'
+import { ArrowUp, CalendarClock, Clock } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMocks } from '@/api/client'
 import { controlJob, deleteJob, jobsKey, updateJob, useJobs, type HermesJob } from '@/api/jobs'
@@ -174,6 +174,10 @@ export function TasksPage() {
   const { openConversation } = useRuns()
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
+  const taskInput = useRef<HTMLInputElement>(null)
+  const hasDraft = Boolean(draft.trim())
+  const hasJobs = (useMocks ? demo.length : (jobs.data?.length ?? 0)) > 0
+  const showEmpty = !hasJobs && (useMocks || jobs.isSuccess)
   const create = useMutation({
     mutationFn: (text: string) => openConversation(text),
     onSuccess: (id) => void navigate('/c/' + encodeURIComponent(id)),
@@ -188,7 +192,7 @@ export function TasksPage() {
       <form
         onSubmit={(event) => {
           event.preventDefault()
-          if (!draft.trim() || create.isPending) return
+          if (!hasDraft || create.isPending) return
           if (useMocks) {
             add(draft.trim())
             setDraft('')
@@ -196,8 +200,9 @@ export function TasksPage() {
         }}
         className="flex items-center gap-2.5 rounded-[28px] border py-2 pl-[18px] pr-2 shadow-[0_2px_10px_rgba(0,0,0,0.04)] focus-within:border-ring"
       >
-        <Clock className="size-[18px] shrink-0 text-muted-foreground" />
+        <Clock aria-hidden="true" className="size-[18px] shrink-0 text-muted-foreground" />
         <input
+          ref={taskInput}
           aria-label="New task"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -208,7 +213,7 @@ export function TasksPage() {
           size="lg"
           className="h-10 rounded-full px-[18px]"
           type="submit"
-          disabled={!draft.trim() || create.isPending}
+          disabled={!hasDraft || create.isPending}
         >
           Create
         </Button>
@@ -221,21 +226,49 @@ export function TasksPage() {
           retry={() => {
             void jobs.refetch()
           }}
-          empty={jobs.data?.length === 0 ? 'No scheduled tasks yet.' : undefined}
         />
       )}
-      {(useMocks ? demo.length : jobs.data?.length) ? (
+      {hasJobs && (
         <ul className="divide-y divide-border overflow-hidden rounded-2xl border">
           {useMocks
             ? demo.map((job) => <DemoTaskRow key={job.id} job={job} />)
             : jobs.data?.map((job) => <LiveTaskRow key={job.id} job={job} />)}
         </ul>
-      ) : null}
-      <p className="text-[13px] text-muted-foreground">
-        {useMocks
-          ? 'Schedules and runs are simulated in demo mode.'
-          : 'Hermes receives your request in chat and schedules the task there.'}
-      </p>
+      )}
+      {showEmpty && (
+        <section
+          aria-labelledby="tasks-empty-title"
+          className="flex flex-col items-center rounded-2xl border border-dashed bg-sidebar/60 px-5 py-10 text-center sm:py-14"
+        >
+          <div className="mb-4 grid size-12 place-items-center rounded-xl border bg-background shadow-xs">
+            <CalendarClock aria-hidden="true" className="size-5 text-info" />
+          </div>
+          <h2 id="tasks-empty-title" className="text-lg font-semibold tracking-tight">
+            No scheduled tasks yet
+          </h2>
+          <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-muted-foreground">
+            Start with a reminder, a regular check, or a report you need on a schedule.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="mt-5 rounded-full px-3.5"
+            onClick={() => {
+              if (!hasDraft) setDraft(jobPlaceholder)
+              taskInput.current?.focus()
+            }}
+          >
+            <ArrowUp aria-hidden="true" />
+            {hasDraft ? 'Continue editing' : 'Try an example'}
+          </Button>
+        </section>
+      )}
+      {useMocks && (
+        <p className="text-[13px] text-muted-foreground">
+          Schedules and runs are simulated in demo mode.
+        </p>
+      )}
     </PageContent>
   )
 }

@@ -30,6 +30,7 @@ import { StatusLabel } from '@/components/server-status'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { Sidebar } from '@/components/ui/sidebar'
 import { cn } from '@/lib/utils'
 import { mockupData } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
@@ -38,8 +39,11 @@ const desktop = '(min-width: 768px)'
 const systemTheme = '(prefers-color-scheme: dark)'
 const navClasses =
   'flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm hover:bg-accent focus-visible:z-10'
+const sidebarNavClasses = cn(navClasses, 'overflow-hidden [&>svg]:shrink-0')
+const sidebarLabelClasses =
+  'group-data-[collapsible=icon]/sidebar:opacity-0 motion-safe:transition-opacity motion-safe:duration-150'
 const activeNav = ({ isActive }: { isActive: boolean }) =>
-  cn(navClasses, isActive && 'bg-accent font-medium')
+  cn(sidebarNavClasses, isActive && 'bg-accent font-medium')
 const groups = [
   { id: 'today', label: 'Today' },
   { id: 'recent', label: 'Last 7 days' },
@@ -83,13 +87,15 @@ function useSessionHistory() {
   return { head, older, hasMore }
 }
 
-function Sidebar({
-  onClose,
+function SidebarContent({
+  collapsed,
+  onToggle,
   onSearch,
   onNavigate,
   health,
 }: {
-  onClose: () => void
+  collapsed?: boolean
+  onToggle: () => void
   onSearch: (trigger: HTMLButtonElement) => void
   onNavigate?: () => void
   health: ReturnType<typeof useServerHealth>
@@ -133,65 +139,122 @@ function Sidebar({
   const dark = theme ? theme === 'dark' : systemDark
   const name = useMocks ? mockupData.profile.name : 'Hermes'
   const status = getServerStatus(health.data, health.error)
+  const toggleRef = useRef<HTMLButtonElement>(null)
+  const toggleLabel =
+    collapsed === undefined ? 'Close sidebar' : collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+  const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
 
   return (
     <div className="flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar px-2 pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))]">
-      <div className="flex items-center justify-between px-1.5 pb-2.5 pt-1">
-        <Link to="/" onClick={onNavigate} className="flex items-center gap-2.5 rounded-lg">
+      <div className="relative flex h-[50px] shrink-0 items-center pt-1 pb-2.5 pl-1.5">
+        <Link
+          to="/"
+          onClick={onNavigate}
+          inert={collapsed}
+          className={cn(
+            'mr-12 flex items-center gap-2.5 overflow-hidden rounded-lg whitespace-nowrap',
+            sidebarLabelClasses,
+          )}
+        >
           <img src={hermesLogo} alt="" width={28} height={28} className="shrink-0 rounded-lg" />
           <span className="text-base font-semibold">Hermes</span>
         </Link>
         <Button
+          ref={toggleRef}
           variant="ghost"
           size="icon-lg"
-          aria-label="Close sidebar"
-          onClick={onClose}
-          className="text-muted-foreground"
+          aria-label={toggleLabel}
+          aria-expanded={collapsed === undefined ? undefined : !collapsed}
+          aria-controls={collapsed === undefined ? undefined : 'desktop-sidebar'}
+          title={toggleLabel}
+          onClick={onToggle}
+          className="absolute top-1 right-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
         >
-          <PanelLeft className="size-5" />
+          <PanelLeft aria-hidden="true" className="size-5" />
         </Button>
       </div>
 
       <nav aria-label="Main navigation" className="flex flex-col gap-0.5">
-        <NavLink end to="/" onClick={onNavigate} className={activeNav}>
-          <SquarePen size={18} />
-          New chat
+        <NavLink
+          end
+          to="/"
+          onClick={onNavigate}
+          className={activeNav}
+          title={collapsed ? 'New chat' : undefined}
+        >
+          <SquarePen aria-hidden="true" size={18} />
+          <span className={cn('truncate', sidebarLabelClasses)}>New chat</span>
         </NavLink>
         <button
           type="button"
           onClick={(event) => onSearch(event.currentTarget)}
-          className={cn(navClasses, 'text-left')}
+          className={cn(sidebarNavClasses, 'text-left')}
+          title={collapsed ? 'Search chats' : undefined}
         >
-          <Search size={18} />
-          Search chats
+          <Search aria-hidden="true" size={18} />
+          <span className={cn('truncate', sidebarLabelClasses)}>Search chats</span>
         </button>
-        <NavLink to="/skills" onClick={onNavigate} className={activeNav}>
-          <Sparkles size={18} />
-          Skills
+        <NavLink
+          to="/skills"
+          onClick={onNavigate}
+          className={activeNav}
+          title={collapsed ? 'Skills' : undefined}
+        >
+          <Sparkles aria-hidden="true" size={18} />
+          <span className={cn('truncate', sidebarLabelClasses)}>Skills</span>
         </NavLink>
-        <NavLink to="/memory" onClick={onNavigate} className={activeNav}>
-          <Bookmark size={18} />
-          Memory
+        <NavLink
+          to="/memory"
+          onClick={onNavigate}
+          className={activeNav}
+          title={collapsed ? 'Memory' : undefined}
+        >
+          <Bookmark aria-hidden="true" size={18} />
+          <span className={cn('truncate', sidebarLabelClasses)}>Memory</span>
         </NavLink>
-        <NavLink to="/tasks" onClick={onNavigate} className={activeNav}>
-          <Clock size={18} />
-          <span className="flex-1">Scheduled tasks</span>
-          <span className="text-xs text-muted-foreground">{activeJobs}</span>
+        <NavLink
+          to="/tasks"
+          onClick={onNavigate}
+          className={activeNav}
+          title={collapsed ? 'Scheduled tasks' : undefined}
+        >
+          <Clock aria-hidden="true" size={18} />
+          <span className={cn('flex-1 truncate', sidebarLabelClasses)}>Scheduled tasks</span>
+          <span className={cn('text-xs text-muted-foreground', sidebarLabelClasses)}>
+            {activeJobs}
+          </span>
         </NavLink>
       </nav>
 
       <nav
         aria-label="Chat history"
-        className="mt-4 flex min-h-0 flex-1 flex-col border-t border-sidebar-border"
+        className="mt-4 flex min-h-0 flex-1 flex-col border-t border-sidebar-border group-data-[collapsible=icon]/sidebar:min-h-11"
       >
+        {collapsed && (
+          <button
+            type="button"
+            className={cn(sidebarNavClasses, 'mt-1.5 shrink-0 text-muted-foreground')}
+            aria-label="Show chat history"
+            title="Show chat history"
+            onClick={() => {
+              onToggle()
+              toggleRef.current?.focus()
+            }}
+          >
+            <History aria-hidden="true" size={18} />
+          </button>
+        )}
         <div
           aria-hidden="true"
-          className="flex shrink-0 items-center gap-2 px-2.5 pb-1 pt-3 text-xs font-semibold text-muted-foreground"
+          className="flex shrink-0 items-center gap-2 px-2.5 pt-3 pb-1 text-xs font-semibold whitespace-nowrap text-muted-foreground group-data-[collapsible=icon]/sidebar:hidden"
         >
           <History className="size-3.5" />
           Chat history
         </div>
-        <div className="chat-history-scroll flex min-h-0 flex-1 scroll-pt-8 flex-col gap-2 overflow-y-auto overscroll-contain pb-1 pr-1">
+        <div
+          inert={collapsed}
+          className="chat-history-scroll flex min-h-0 flex-1 scroll-pt-8 flex-col gap-2 overflow-y-auto overscroll-contain pr-1 pb-1 group-data-[collapsible=icon]/sidebar:invisible"
+        >
           <div className="px-2.5 empty:hidden">
             <RequestState
               loading={head.isLoading}
@@ -261,17 +324,18 @@ function Sidebar({
         </div>
       </nav>
 
-      <div className="mt-1 flex items-center gap-1 border-t border-sidebar-border pt-2 pr-2.5">
+      <div className="relative mt-1 shrink-0 border-t border-sidebar-border pt-2 pr-[50px] group-data-[collapsible=icon]/sidebar:pr-0 group-data-[collapsible=icon]/sidebar:pb-10 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out">
         <NavLink
           to="/diagnostics"
           onClick={onNavigate}
           className={({ isActive }) =>
             cn(
-              'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 hover:bg-accent',
+              'flex items-center gap-2.5 overflow-hidden rounded-lg px-2.5 py-2 hover:bg-accent group-data-[collapsible=icon]/sidebar:pl-[3px] group-data-[collapsible=icon]/sidebar:pr-1 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out',
               isActive && 'bg-accent',
             )
           }
           aria-label={`Server diagnostics, ${status.label}`}
+          title={collapsed ? `Server diagnostics, ${status.label}` : undefined}
         >
           <span
             aria-hidden="true"
@@ -279,7 +343,7 @@ function Sidebar({
           >
             {name[0]}
           </span>
-          <div className="min-w-0">
+          <div className={cn('min-w-0 whitespace-nowrap', sidebarLabelClasses)}>
             <div className="truncate text-sm font-medium">{name}</div>
             <div className="flex text-xs text-muted-foreground">
               <StatusLabel {...status} />
@@ -289,9 +353,10 @@ function Sidebar({
         <Button
           variant="ghost"
           size="icon-lg"
-          aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+          aria-label={themeLabel}
+          title={collapsed ? themeLabel : undefined}
           onClick={() => toggleTheme(!dark)}
-          className="text-muted-foreground"
+          className="absolute right-2.5 bottom-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
         >
           {dark ? <Sun /> : <Moon />}
         </Button>
@@ -441,11 +506,14 @@ export function AppLayout() {
 
   return (
     <div className="flex h-dvh overflow-hidden bg-background text-[15px]">
-      {desktopOpen && (
-        <aside className="hidden w-[260px] shrink-0 md:flex">
-          <Sidebar onClose={() => setDesktopOpen(false)} onSearch={openSearch} health={health} />
-        </aside>
-      )}
+      <Sidebar id="desktop-sidebar" open={desktopOpen}>
+        <SidebarContent
+          collapsed={!desktopOpen}
+          onToggle={() => setDesktopOpen(!desktopOpen)}
+          onSearch={openSearch}
+          health={health}
+        />
+      </Sidebar>
       <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
         <DialogContent
           className="sm:max-w-lg"
@@ -459,7 +527,7 @@ export function AppLayout() {
       </Dialog>
 
       <main className="relative flex min-w-0 flex-1 flex-col pt-[env(safe-area-inset-top)]">
-        <div className="absolute left-2 top-[env(safe-area-inset-top)] z-10 flex h-14 items-center md:left-3">
+        <div className="absolute top-[env(safe-area-inset-top)] left-2 z-10 flex h-14 items-center md:hidden">
           <Sheet
             open={drawerOpen}
             onOpenChange={(open) => setDrawerRoute(open ? location.key : undefined)}
@@ -485,25 +553,14 @@ export function AppLayout() {
               className="gap-0 md:hidden data-[side=left]:h-dvh data-[side=left]:w-[280px] data-[side=left]:max-w-[85vw] data-[side=left]:border-0"
             >
               <SheetTitle className="sr-only">Hermes menu</SheetTitle>
-              <Sidebar
-                onClose={closeDrawer}
+              <SidebarContent
+                onToggle={closeDrawer}
                 onNavigate={closeDrawer}
                 onSearch={openSearch}
                 health={health}
               />
             </SheetContent>
           </Sheet>
-          {!desktopOpen && (
-            <Button
-              variant="ghost"
-              size="icon-lg"
-              className="hidden md:inline-flex"
-              aria-label="Open sidebar"
-              onClick={() => setDesktopOpen(true)}
-            >
-              <PanelLeft className="size-5" />
-            </Button>
-          )}
         </div>
         <Outlet context={health} />
       </main>
@@ -512,14 +569,8 @@ export function AppLayout() {
 }
 
 export function TopBar({ children, action }: { children?: ReactNode; action?: ReactNode }) {
-  const desktopOpen = useDemo((state) => state.sidebarOpen)
   return (
-    <header
-      className={cn(
-        'flex h-14 shrink-0 items-center justify-between gap-1 pl-14 pr-3',
-        desktopOpen ? 'md:pl-3' : 'md:pl-13',
-      )}
-    >
+    <header className="flex h-14 shrink-0 items-center justify-between gap-1 pr-3 pl-14 md:pl-3">
       <div className="min-w-0">{children}</div>
       {action}
     </header>
