@@ -8,7 +8,7 @@ import {
   Terminal,
 } from 'lucide-react'
 import { Collapsible } from 'radix-ui'
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import type { ApprovalChoice } from '@/api/runs'
 import { useMocks } from '@/api/client'
 import type { RunControl } from '@/hooks/use-hermes-runs'
@@ -168,7 +168,7 @@ export function RunControlCard({
   )
 }
 
-export function ChatMessage({
+export const ChatMessage = memo(function ChatMessage({
   message,
   sessionId,
   canRegenerate,
@@ -239,4 +239,4 @@ export function ChatMessage({
       </div>
     </article>
   )
-}
+})

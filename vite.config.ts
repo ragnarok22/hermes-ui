@@ -1,4 +1,6 @@
-import { fileURLToPath, URL } from 'node:url'
+/// <reference lib="webworker" />
+
+import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
@@ -6,6 +8,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 import securityHeaders from './server/security-headers.json' with { type: 'json' }
 
 export default defineConfig(({ mode }) => {
+  const shellAssets = new Set<string>()
   const proxy = {
     target: `http://127.0.0.1:${loadEnv(mode, process.cwd(), 'PORT').PORT || 8080}`,
     changeOrigin: false,
@@ -19,6 +22,31 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'vite-plugin-precache-app-shell',
+        apply: 'build',
+        generateBundle: {
+          order: 'post',
+          handler(_, bundle) {
+            shellAssets.clear()
+
+            // Only follow static imports; route chunks and syntax highlighting load on demand.
+            function addShellAssets(fileName: string) {
+              const chunk = bundle[fileName]
+              if (chunk?.type !== 'chunk' || shellAssets.has(fileName)) return
+
+              shellAssets.add(fileName)
+              chunk.viteMetadata?.importedCss.forEach((file) => shellAssets.add(file))
+              chunk.viteMetadata?.importedAssets.forEach((file) => shellAssets.add(file))
+              chunk.imports.forEach(addShellAssets)
+            }
+
+            for (const chunk of Object.values(bundle)) {
+              if (chunk.type === 'chunk' && chunk.isEntry) addShellAssets(chunk.fileName)
+            }
+          },
+        },
+      },
       VitePWA({
         includeAssets: ['icons/apple-touch-icon.png'],
         manifest: {
@@ -43,7 +71,29 @@ export default defineConfig(({ mode }) => {
         workbox: {
           clientsClaim: true,
           globPatterns: ['**/*.{html,js,css,woff2}'],
-          navigateFallbackDenylist: [/^\/(?:hermes|ui-api)(?:\/|$)/],
+          manifestTransforms: [
+            (entries) => ({
+              manifest: entries.filter(
+                ({ url }) => !url.startsWith('assets/') || shellAssets.has(url),
+              ),
+              warnings: [],
+            }),
+          ],
+          navigateFallbackDenylist: [/^\/(?:hermes|ui-api)(?:[/?]|$)/],
+          runtimeCaching: [
+            {
+              urlPattern: ({ sameOrigin, url }) =>
+                sameOrigin &&
+                url.pathname.startsWith(new URL('assets/', self.location.href).pathname) &&
+                /\/[^/]+-[\w-]{8}\.[\w.]+$/.test(url.pathname),
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'hermes-ui-versioned-assets',
+                cacheableResponse: { statuses: [200] },
+                expiration: { maxEntries: 200 },
+              },
+            },
+          ],
         },
       }),
     ],

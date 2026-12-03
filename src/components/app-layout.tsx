@@ -9,12 +9,17 @@ import {
   SquarePen,
   Sun,
 } from 'lucide-react'
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useMocks } from '@/api/client'
 import { useJobs } from '@/api/jobs'
 import { getServerStatus, useServerHealth } from '@/api/server-health'
-import { useSessions, type HermesSession } from '@/api/sessions'
+import {
+  sessionPageHasMore,
+  useOlderSessions,
+  useSessions,
+  type HermesSession,
+} from '@/api/sessions'
 import { RequestState } from '@/components/request-state'
 import { SessionActions } from '@/components/session-actions'
 import { StatusLabel } from '@/components/server-status'
@@ -43,36 +48,36 @@ function subscribeToTheme(change: () => void) {
   return () => media.removeEventListener('change', change)
 }
 
-function groupSession(session: HermesSession) {
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
-  const recent = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime()
-  const time = (session.last_active ?? session.started_at) * 1000
-  return {
-    id: session.id,
-    title: session.title || session.preview || 'Conversation',
-    group: time >= today ? 'today' : time >= recent ? 'recent' : undefined,
-    preview: session.preview,
+const sessionTitle = (session: HermesSession) => session.title || session.preview || 'Conversation'
+const sessionActivity = (session: HermesSession) => session.last_active ?? session.started_at
+
+function collectSessions(pages: { data: HermesSession[] }[], cutoff = -Infinity) {
+  const byId = new Map<string, HermesSession>()
+  let reachedCutoff = false
+  for (const { data } of pages) {
+    for (const session of data) {
+      if (sessionActivity(session) >= cutoff) {
+        if (!byId.has(session.id)) byId.set(session.id, session)
+      } else if (!session.pinned) {
+        // The gateway sorts by activity, but it can backfill older pinned chats into any page.
+        reachedCutoff = true
+      }
+    }
+    if (reachedCutoff) break
   }
+  const rows = [...byId.values()].sort(
+    (first, second) =>
+      sessionActivity(second) - sessionActivity(first) || second.started_at - first.started_at,
+  )
+  return { rows, reachedCutoff }
 }
 
-function useSidebarSessions() {
-  const demo = useDemo((state) => state.sessions)
-  const query = useSessions()
-  const sessions = useMocks
-    ? demo.map((session) => ({
-        ...session,
-        preview: session.messages.map(({ text }) => text).join(' '),
-      }))
-    : (query.data ?? []).map(groupSession)
-  return {
-    sessions,
-    loading: query.isLoading,
-    error: query.error,
-    retry: () => {
-      void query.refetch()
-    },
-  }
+function useSessionHistory() {
+  const head = useSessions()
+  const older = useOlderSessions()
+  const hasMore =
+    head.data !== undefined && (older.data ? older.hasNextPage : sessionPageHasMore(head.data))
+  return { head, older, hasMore }
 }
 
 function Sidebar({
@@ -86,7 +91,31 @@ function Sidebar({
   onNavigate?: () => void
   health: ReturnType<typeof useServerHealth>
 }) {
-  const { sessions, loading, error, retry } = useSidebarSessions()
+  const demo = useDemo((state) => state.sessions)
+  const { head, older, hasMore } = useSessionHistory()
+  const [mountedAt] = useState(Date.now)
+  const now = new Date(
+    Math.max(mountedAt, head.dataUpdatedAt, health.dataUpdatedAt, health.errorUpdatedAt),
+  )
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000
+  const recent = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime() / 1000
+  const history = useMemo(() => {
+    const { rows, reachedCutoff } = collectSessions(
+      head.data ? [head.data, ...(older.data?.pages ?? [])] : [],
+      recent,
+    )
+    return {
+      sessions: rows.map((session) => ({
+        id: session.id,
+        title: sessionTitle(session),
+        group: sessionActivity(session) >= today ? 'today' : 'recent',
+      })),
+      reachedCutoff,
+    }
+  }, [head.data, older.data, recent, today])
+  const sessions = useMocks ? demo : history.sessions
+  const moreRecent = hasMore && !history.reachedCutoff
+  const loadOlder = () => void older.fetchNextPage({ cancelRefetch: false })
   const demoJobs = useDemo((state) => state.jobs)
   const jobs = useJobs()
   const activeJobs = (useMocks ? demoJobs : (jobs.data ?? [])).filter(
@@ -159,10 +188,16 @@ function Sidebar({
         className="mt-4 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-0.5"
       >
         <RequestState
-          loading={loading}
-          error={error}
-          retry={retry}
-          empty={sessions.length === 0 ? 'No chats yet.' : undefined}
+          loading={head.isLoading}
+          error={head.error}
+          retry={() => void head.refetch()}
+          empty={
+            sessions.length === 0 && !moreRecent
+              ? head.data?.data.length
+                ? 'No recent chats.'
+                : 'No chats yet.'
+              : undefined
+          }
         />
         {groups.map(({ id, label }) => {
           const entries = sessions.filter(({ group }) => group === id)
@@ -195,6 +230,16 @@ function Sidebar({
             )
           )
         })}
+        {moreRecent && (
+          <div className="px-2.5">
+            <RequestState loading={older.isFetching} error={older.error} retry={loadOlder} />
+            {!older.isFetching && !older.error && (
+              <Button variant="ghost" size="sm" onClick={loadOlder}>
+                Load more recent chats
+              </Button>
+            )}
+          </div>
+        )}
       </nav>
 
       <div className="flex items-center gap-1 pt-2 pr-2.5">
@@ -236,6 +281,106 @@ function Sidebar({
   )
 }
 
+function ChatSearch({ onSelect }: { onSelect: () => void }) {
+  const [query, setQuery] = useState('')
+  const demo = useDemo((state) => state.sessions)
+  const { head, older, hasMore } = useSessionHistory()
+  const needle = query.trim().toLocaleLowerCase()
+  const label = useMocks ? 'Search by title or message' : 'Search by title or preview'
+  const index = useMemo(
+    () =>
+      useMocks
+        ? demo.map(({ id, title, messages }) => ({
+            id,
+            title,
+            preview: messages.map(({ text }) => text).join(' '),
+          }))
+        : collectSessions(head.data ? [head.data, ...(older.data?.pages ?? [])] : []).rows.map(
+            (session) => ({
+              id: session.id,
+              title: sessionTitle(session),
+              preview: session.preview,
+            }),
+          ),
+    [demo, head.data, older.data],
+  )
+  const results = useMemo(
+    () =>
+      needle
+        ? index.filter(
+            ({ title, preview }) =>
+              title.toLocaleLowerCase().includes(needle) ||
+              (preview ?? '').toLocaleLowerCase().includes(needle),
+          )
+        : index,
+    [index, needle],
+  )
+  const { error, fetchNextPage, isFetching } = older
+  const pageCount = older.data?.pages.length
+  const searching = Boolean(needle) && hasMore && !error
+  const loading = head.isLoading || (!searching && isFetching)
+  const requestError = head.error ?? error
+  const empty = !results.length && !hasMore
+  const canLoadMore = hasMore && !searching && !isFetching && !error
+
+  // Continue as each page arrives, including pages requested by the other history view.
+  useEffect(() => {
+    if (searching && !isFetching) void fetchNextPage({ cancelRefetch: false })
+  }, [fetchNextPage, isFetching, pageCount, searching])
+
+  return (
+    <>
+      <DialogTitle>Search chats</DialogTitle>
+      <DialogDescription className="sr-only">{label}.</DialogDescription>
+      <label className="flex h-10 items-center gap-2 rounded-xl border px-3">
+        <Search size={17} className="text-muted-foreground" />
+        <span className="sr-only">{label}</span>
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={label}
+          className="w-full bg-transparent outline-none focus-visible:outline-none"
+        />
+      </label>
+      <ul className="max-h-[45dvh] overflow-y-auto">
+        {results.map(({ id, title }) => (
+          <li key={id}>
+            <Link to={'/c/' + encodeURIComponent(id)} onClick={onSelect} className={navClasses}>
+              <span className="truncate">{title}</span>
+            </Link>
+          </li>
+        ))}
+        {(loading || requestError || empty || searching || canLoadMore) && (
+          <li>
+            <RequestState
+              loading={loading}
+              error={requestError}
+              retry={() =>
+                head.error ? void head.refetch() : void fetchNextPage({ cancelRefetch: false })
+              }
+              empty={empty ? 'No chats found.' : undefined}
+            />
+            {searching && (
+              <p role="status" className="px-2.5 py-2 text-sm text-muted-foreground">
+                Searching older chats…
+              </p>
+            )}
+            {canLoadMore && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void fetchNextPage({ cancelRefetch: false })}
+              >
+                Load older chats
+              </Button>
+            )}
+          </li>
+        )}
+      </ul>
+    </>
+  )
+}
+
 export function AppLayout() {
   const health = useServerHealth()
   const theme = useDemo((state) => state.theme)
@@ -247,17 +392,10 @@ export function AppLayout() {
   )
   const [drawerRoute, setDrawerRoute] = useState<string>()
   const [searchOpen, setSearchOpen] = useState(false)
-  const [query, setQuery] = useState('')
   const location = useLocation()
   const mobileTrigger = useRef<HTMLButtonElement>(null)
   const searchTrigger = useRef<HTMLButtonElement>(null)
-  const { sessions, loading, error, retry } = useSidebarSessions()
   const drawerOpen = drawerRoute === location.key
-  const results = sessions.filter((session) =>
-    [session.title, session.preview ?? ''].some((text) =>
-      text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-    ),
-  )
 
   useEffect(() => {
     const dark = theme ? theme === 'dark' : systemDark
@@ -279,7 +417,6 @@ export function AppLayout() {
   function openSearch(trigger: HTMLButtonElement) {
     searchTrigger.current = drawerOpen ? mobileTrigger.current : trigger
     setDrawerRoute(undefined)
-    setQuery('')
     setSearchOpen(true)
   }
 
@@ -300,43 +437,7 @@ export function AppLayout() {
             searchTrigger.current?.focus()
           }}
         >
-          <DialogTitle>Search chats</DialogTitle>
-          <DialogDescription className="sr-only">
-            Search by chat title or message text.
-          </DialogDescription>
-          <label className="flex h-10 items-center gap-2 rounded-xl border px-3">
-            <Search size={17} className="text-muted-foreground" />
-            <span className="sr-only">Search by title or message</span>
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search by title or message"
-              className="w-full bg-transparent outline-none focus-visible:outline-none"
-            />
-          </label>
-          <ul className="max-h-[45dvh] overflow-y-auto">
-            {results.map((session) => (
-              <li key={session.id}>
-                <Link
-                  to={'/c/' + encodeURIComponent(session.id)}
-                  onClick={() => setSearchOpen(false)}
-                  className={navClasses}
-                >
-                  <span className="truncate">{session.title}</span>
-                </Link>
-              </li>
-            ))}
-            {(!results.length || loading || error) && (
-              <li>
-                <RequestState
-                  loading={loading}
-                  error={error}
-                  retry={retry}
-                  empty="No chats found."
-                />
-              </li>
-            )}
-          </ul>
+          {searchOpen && <ChatSearch onSelect={() => setSearchOpen(false)} />}
         </DialogContent>
       </Dialog>
 

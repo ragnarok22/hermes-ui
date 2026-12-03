@@ -1,5 +1,5 @@
 import { Share } from 'lucide-react'
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useHref, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMocks } from '@/api/client'
 import { useMessages, useSession } from '@/api/sessions'
@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/dialog'
 import { useRuns } from '@/hooks/use-hermes-runs'
 import { suggestions } from '@/lib/chat-copy'
-import type { Prompt, Session } from '@/mockup-data'
+import type { Message, Prompt, Session } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
 import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
 
@@ -101,10 +101,26 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
   )
 }
 
-function ShareChat({ session }: { session: Session }) {
-  const path = useHref('/c/' + encodeURIComponent(session.id))
+const ShareChat = memo(function ShareChat({ id, messages }: { id: string; messages: Message[] }) {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="outline" size="lg" aria-label="Share" className="rounded-full px-3">
+          <Share />
+          <span className="hidden sm:inline">Share</span>
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <ShareChatDetails id={id} messages={messages} />
+      </DialogContent>
+    </Dialog>
+  )
+})
+
+function ShareChatDetails({ id, messages }: { id: string; messages: Message[] }) {
+  const path = useHref('/c/' + encodeURIComponent(id))
   const url = new URL(path, window.location.href).href
-  const transcript = session.messages
+  const transcript = messages
     .map((message) =>
       message.role === 'user'
         ? ['You', message.text, ...message.attachments.map(({ name }) => name)]
@@ -117,34 +133,26 @@ function ShareChat({ session }: { session: Session }) {
     .join('\n\n')
 
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button variant="outline" size="lg" aria-label="Share" className="rounded-full px-3">
-          <Share />
-          <span className="hidden sm:inline">Share</span>
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
-        <DialogTitle>Share chat</DialogTitle>
-        <DialogDescription>
-          {useMocks
-            ? 'This link opens the chat when it is saved in this browser.'
-            : 'This link requires access to this Hermes instance.'}{' '}
-          Copy the transcript to share the conversation.
-        </DialogDescription>
-        <input
-          readOnly
-          value={url}
-          aria-label="Chat link"
-          onFocus={(event) => event.target.select()}
-          className="min-w-0 rounded-lg border px-3 py-2 text-sm"
-        />
-        <div className="flex flex-wrap gap-2">
-          <CopyControl text={url} label="Copy link" visibleLabel />
-          <CopyControl text={transcript} label="Copy transcript" visibleLabel />
-        </div>
-      </DialogContent>
-    </Dialog>
+    <>
+      <DialogTitle>Share chat</DialogTitle>
+      <DialogDescription>
+        {useMocks
+          ? 'This link opens the chat when it is saved in this browser.'
+          : 'This link requires access to this Hermes instance.'}{' '}
+        Copy the transcript to share the conversation.
+      </DialogDescription>
+      <input
+        readOnly
+        value={url}
+        aria-label="Chat link"
+        onFocus={(event) => event.target.select()}
+        className="min-w-0 rounded-lg border px-3 py-2 text-sm"
+      />
+      <div className="flex flex-wrap gap-2">
+        <CopyControl text={url} label="Copy link" visibleLabel />
+        <CopyControl text={transcript} label="Copy transcript" visibleLabel />
+      </div>
+    </>
   )
 }
 
@@ -168,6 +176,76 @@ function ChatCost({ estimate }: { estimate?: number | null }) {
   )
 }
 
+type AssistantMessage = Extract<Message, { role: 'assistant' }>
+
+const MessageHistory = memo(function MessageHistory({
+  messages,
+  sessionId,
+  canRegenerate,
+  messageWithActivity,
+}: {
+  messages: Message[]
+  sessionId: string
+  canRegenerate: boolean
+  messageWithActivity?: AssistantMessage
+}) {
+  return messages.map((message, index) => (
+    <ChatMessage
+      key={message.id}
+      message={messageWithActivity?.id === message.id ? messageWithActivity : message}
+      sessionId={sessionId}
+      canRegenerate={canRegenerate && index === messages.length - 1}
+    />
+  ))
+})
+
+function useTurnMessages(
+  messages: Message[],
+  turn: ReturnType<typeof useRuns>['turns'][string] | undefined,
+) {
+  const before = turn?.before
+  const saved = useMemo(() => {
+    if (!before) return
+    // An identical message from an earlier turn must not replace the pending message.
+    const prompts = new Set<string>()
+    const answers = new Map<string, AssistantMessage>()
+    for (const message of messages) {
+      if (before.has(message.id)) continue
+      if (message.role === 'user') prompts.add(message.text)
+      else answers.set(message.text, message)
+    }
+    return { prompts, answers }
+  }, [messages, before])
+
+  const key = turn?.key
+  const prompt = turn?.text
+  const pendingUser = useMemo<Message | undefined>(
+    () =>
+      key && prompt && !saved?.prompts.has(prompt)
+        ? { id: key + '-user', role: 'user', text: prompt, attachments: [] }
+        : undefined,
+    [key, prompt, saved],
+  )
+  const answer = turn ? saved?.answers.get(turn.output) : undefined
+  const tools = turn?.tools
+  const seconds = Math.round(turn?.elapsed ?? 0)
+  const messageWithActivity = useMemo(
+    () => (answer && tools?.length ? { ...answer, activity: { tools, seconds } } : undefined),
+    [answer, tools, seconds],
+  )
+  const pendingAssistant: AssistantMessage | undefined =
+    turn && !answer && (turn.output || tools?.length)
+      ? {
+          id: turn.key + '-assistant',
+          role: 'assistant',
+          text: turn.output,
+          activity: tools?.length ? { tools, seconds } : undefined,
+        }
+      : undefined
+
+  return { pendingUser, pendingAssistant, messageWithActivity }
+}
+
 function ChatThread({
   session,
   estimatedCost,
@@ -186,6 +264,10 @@ function ChatThread({
   const blocked = !useMocks && Boolean(turn?.review || turn?.checking || turn?.disconnected)
   const send = useDemo((state) => state.send)
   const stop = useDemo((state) => state.stop)
+  const { pendingUser, pendingAssistant, messageWithActivity } = useTurnMessages(
+    session.messages,
+    !useMocks && turn?.accepted ? turn : undefined,
+  )
 
   const restore = useEffectEvent((id: string) => {
     runs.restore(id)
@@ -210,33 +292,9 @@ function ChatThread({
       : runs.send(session.id, prompt.text, model, prompt.mode)
   }
 
-  const messages = [...session.messages]
-  if (!useMocks && turn?.accepted) {
-    const user = messages.find(
-      (message) =>
-        message.role === 'user' && !turn.before.has(message.id) && message.text === turn.text,
-    )
-    const assistant = messages.findLast(
-      (message) =>
-        message.role === 'assistant' &&
-        !turn.before.has(message.id) &&
-        message.text === turn.output,
-    )
-    if (turn.text && !user)
-      messages.push({ id: turn.key + '-user', role: 'user', text: turn.text, attachments: [] })
-    const activity = turn.tools.length
-      ? { tools: turn.tools, seconds: Math.round(turn.elapsed ?? 0) }
-      : undefined
-    if (assistant?.role === 'assistant' && activity) {
-      messages[messages.indexOf(assistant)] = { ...assistant, activity }
-    } else if (!assistant && (turn.output || activity)) {
-      messages.push({ id: turn.key + '-assistant', role: 'assistant', text: turn.output, activity })
-    }
-  }
-
   return (
     <>
-      <TopBar action={<ShareChat session={session} />}>
+      <TopBar action={<ShareChat id={session.id} messages={session.messages} />}>
         <ModelPicker value={session.model} sessionId={session.id} />
       </TopBar>
       <div
@@ -249,14 +307,28 @@ function ChatThread({
       >
         <div className="mx-auto flex max-w-[760px] flex-col gap-7">
           <h1 className="sr-only">{session.title}</h1>
-          {messages.map((message, index) => (
+          <MessageHistory
+            messages={session.messages}
+            sessionId={session.id}
+            canRegenerate={useMocks && !busy}
+            messageWithActivity={messageWithActivity}
+          />
+          {pendingUser && (
             <ChatMessage
-              key={message.id}
-              message={message}
+              key={pendingUser.id}
+              message={pendingUser}
               sessionId={session.id}
-              canRegenerate={useMocks && !busy && index === messages.length - 1}
+              canRegenerate={false}
             />
-          ))}
+          )}
+          {pendingAssistant && (
+            <ChatMessage
+              key={pendingAssistant.id}
+              message={pendingAssistant}
+              sessionId={session.id}
+              canRegenerate={false}
+            />
+          )}
           {!useMocks &&
             turn?.controls.map((control) => (
               <RunControlCard
@@ -344,6 +416,8 @@ export function Conversation() {
   )
 }
 
+const emptyMessages: Message[] = []
+
 function LiveConversation({ id }: { id: string }) {
   const session = useSession(id)
   const messages = useMessages(id)
@@ -371,7 +445,7 @@ function LiveConversation({ id }: { id: string }) {
     title: session.data.title || 'Conversation',
     model: session.data.model ?? '',
     group: 'recent',
-    messages: messages.data ?? [],
+    messages: messages.data ?? emptyMessages,
   }
   return <ChatThread key={id} session={view} estimatedCost={session.data.estimated_cost_usd} />
 }

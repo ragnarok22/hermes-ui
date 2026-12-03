@@ -2,7 +2,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { ApiError, isRecord } from '@/api/client'
 import { jobsKey } from '@/api/jobs'
-import { createSession, sessionKeys } from '@/api/sessions'
+import {
+  cacheCreatedSession,
+  createSession,
+  refreshSessionAfterRun,
+  sessionKeys,
+} from '@/api/sessions'
 import {
   getRun,
   resolveUnknownRun,
@@ -223,9 +228,8 @@ export function useRunController() {
       active.current.delete(id)
       if (run.id) forgetRun(id, run.id)
     }
-    void query.invalidateQueries({ queryKey: sessionKeys.detail(id) })
+    void refreshSessionAfterRun(query, id)
     void query.invalidateQueries({ queryKey: sessionKeys.messages(id) })
-    void query.invalidateQueries({ queryKey: sessionKeys.list })
     void query.invalidateQueries({ queryKey: jobsKey })
   }
 
@@ -538,9 +542,8 @@ export function useRunController() {
   async function openConversation(text: string, model?: ModelSelection, mode?: ReasoningMode) {
     const title = text.trim().replace(/\s+/g, ' ').slice(0, 55)
     const session = await createSession(title)
-    query.setQueryData(sessionKeys.detail(session.id), session)
+    void cacheCreatedSession(query, session)
     query.setQueryData(sessionKeys.messages(session.id), [])
-    void query.invalidateQueries({ queryKey: sessionKeys.list })
     void send(session.id, text, model, mode)
     return session.id
   }

@@ -1,19 +1,13 @@
-import { Clock, MoreHorizontal } from 'lucide-react'
+import { Clock } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMocks } from '@/api/client'
 import { controlJob, deleteJob, jobsKey, updateJob, useJobs, type HermesJob } from '@/api/jobs'
 import { PageContent } from '@/components/page-content'
+import { RenameDeleteActions, type RenameDeleteAction } from '@/components/rename-delete-actions'
 import { RequestState } from '@/components/request-state'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Switch } from '@/components/ui/switch'
 import { useRuns } from '@/hooks/use-hermes-runs'
 import { jobPlaceholder } from '@/lib/chat-copy'
@@ -107,14 +101,13 @@ function timestamp(value?: string | null) {
 }
 
 function LiveTaskRow({ job }: { job: HermesJob }) {
-  const [name, setName] = useState(job.name)
-  const [dialog, setDialog] = useState<'rename' | 'delete'>()
+  const [dialog, setDialog] = useState<RenameDeleteAction['type']>()
   const query = useQueryClient()
   const action = useMutation({
-    mutationFn: (choice: 'rename' | 'delete' | 'pause' | 'resume' | 'run') => {
-      if (choice === 'rename') return updateJob(job.id, name.trim())
-      if (choice === 'delete') return deleteJob(job.id)
-      return controlJob(job.id, choice)
+    mutationFn: (choice: RenameDeleteAction | { type: 'pause' | 'resume' | 'run' }) => {
+      if (choice.type === 'rename') return updateJob(job.id, choice.name)
+      if (choice.type === 'delete') return deleteJob(job.id)
+      return controlJob(job.id, choice.type)
     },
     onSuccess: () => {
       setDialog(undefined)
@@ -143,32 +136,26 @@ function LiveTaskRow({ job }: { job: HermesJob }) {
     enabled: job.enabled,
     status: failed ? 'failed' : job.last_status === 'ok' ? 'success' : 'idle',
   }
-  function open(choice: 'rename' | 'delete') {
-    action.reset()
-    setName(job.name)
-    setDialog(choice)
-  }
   return (
     <>
       <TaskRow
         job={view}
         running={action.isPending || job.state === 'running'}
-        onToggle={(enabled) => action.mutate(enabled ? 'resume' : 'pause')}
-        onRun={() => action.mutate('run')}
+        onToggle={(enabled) => action.mutate({ type: enabled ? 'resume' : 'pause' })}
+        onRun={() => action.mutate({ type: 'run' })}
         actions={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button size="icon-sm" variant="ghost" aria-label={'Actions for ' + job.name}>
-                <MoreHorizontal />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => open('rename')}>Rename</DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onSelect={() => open('delete')}>
-                Delete
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <RenameDeleteActions
+            kind="task"
+            name={job.name}
+            action={dialog}
+            onActionChange={(nextAction) => {
+              if (nextAction) action.reset()
+              setDialog(nextAction)
+            }}
+            onSubmit={action.mutate}
+            isPending={action.isPending}
+            error={<RequestState error={action.error} />}
+          />
         }
       />
       {action.error && !dialog && (
@@ -176,44 +163,6 @@ function LiveTaskRow({ job }: { job: HermesJob }) {
           <RequestState error={action.error} />
         </li>
       )}
-      <Dialog
-        open={Boolean(dialog)}
-        onOpenChange={(open) => {
-          if (!open && !action.isPending) setDialog(undefined)
-        }}
-      >
-        <DialogContent>
-          <DialogTitle>{dialog === 'rename' ? 'Rename task' : 'Delete task'}</DialogTitle>
-          <DialogDescription>
-            {dialog === 'rename' ? 'Enter a new name.' : 'Hermes will stop running this task.'}
-          </DialogDescription>
-          <form
-            className="grid gap-3"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (dialog) action.mutate(dialog)
-            }}
-          >
-            {dialog === 'rename' && (
-              <input
-                className="rounded-lg border px-3 py-2"
-                aria-label="Task name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            )}
-            <RequestState error={action.error} />
-            <Button
-              className="justify-self-end rounded-full"
-              type="submit"
-              variant={dialog === 'delete' ? 'destructive' : 'default'}
-              disabled={action.isPending || (dialog === 'rename' && !name.trim())}
-            >
-              {dialog === 'rename' ? 'Save' : 'Delete'}
-            </Button>
-          </form>
-        </DialogContent>
-      </Dialog>
     </>
   )
 }
