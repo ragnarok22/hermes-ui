@@ -30,15 +30,15 @@ function TaskRow({ job, running, onToggle, onRun, actions }: {
         </div>
       </div>
       <div className="flex min-w-40 flex-[0_1_190px] flex-col gap-1 text-[13px] text-muted-foreground">
-        <p>Próxima <span className="text-foreground">{job.enabled ? job.next : 'En pausa'}</span></p>
+        <p>Next <span className="text-foreground">{job.enabled ? job.next : 'Paused'}</span></p>
         <p className="flex min-w-0 items-start gap-1.5 [overflow-wrap:anywhere]" aria-live="polite">
           <span aria-hidden="true" className={cn('mt-1 size-2 shrink-0 rounded-full', running ? 'bg-info motion-safe:animate-pulse' : statusColor[job.status])} />
-          {running ? 'Procesando…' : job.last}
+          {running ? 'Processing…' : job.last}
         </p>
       </div>
       <div className="flex items-center gap-3">
-        <Button variant="outline" size="lg" className="rounded-full font-normal" disabled={running} aria-label={'Ejecutar ahora: ' + job.name} onClick={onRun}>Ejecutar ahora</Button>
-        <Switch aria-label={'Activar ' + job.name} checked={job.enabled} disabled={running} onCheckedChange={onToggle} />
+        <Button variant="outline" size="lg" className="rounded-full font-normal" disabled={running} aria-label={'Run now: ' + job.name} onClick={onRun}>Run now</Button>
+        <Switch aria-label={'Enable ' + job.name} checked={job.enabled} disabled={running} onCheckedChange={onToggle} />
         {actions}
       </div>
     </li>
@@ -52,7 +52,7 @@ function DemoTaskRow({ job }: { job: Job }) {
   return <TaskRow job={job} running={running} onToggle={(enabled) => toggle(job.id, enabled)} onRun={() => run(job.id)} />
 }
 
-const formatter = new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' })
+const formatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 
 function timestamp(value?: string | null) {
   const date = value ? new Date(value) : undefined
@@ -76,12 +76,12 @@ function LiveTaskRow({ job }: { job: HermesJob }) {
   })
   const failed = job.last_status === 'error' || job.last_status === 'delivery_failed'
   const last = timestamp(job.last_run_at)
-  const result = job.last_status === 'ok' ? 'Correcto' : job.last_status === 'delivery_failed' ? 'Falló la entrega'
-    : job.last_status === 'error' ? 'Error' : job.last_status === 'cancelled' ? 'Cancelada' : undefined
+  const result = job.last_status === 'ok' ? 'Succeeded' : job.last_status === 'delivery_failed' ? 'Delivery failed'
+    : job.last_status === 'error' ? 'Error' : job.last_status === 'cancelled' ? 'Canceled' : undefined
   const view: Job = {
     id: job.id, name: job.name, schedule: job.schedule_display ?? job.schedule?.display ?? '',
-    cron: job.schedule?.expr ?? '', next: timestamp(job.next_run_at) ?? 'Sin próxima ejecución',
-    last: [result, last, job.last_error].filter(Boolean).join(' · ') || 'Sin ejecuciones',
+    cron: job.schedule?.expr ?? '', next: timestamp(job.next_run_at) ?? 'No upcoming run',
+    last: [result, last, job.last_error].filter(Boolean).join(' · ') || 'No runs yet',
     enabled: job.enabled, status: failed ? 'failed' : job.last_status === 'ok' ? 'success' : 'idle',
   }
   function open(choice: 'rename' | 'delete') {
@@ -94,23 +94,23 @@ function LiveTaskRow({ job }: { job: HermesJob }) {
       <TaskRow job={view} running={action.isPending || job.state === 'running'} onToggle={(enabled) => action.mutate(enabled ? 'resume' : 'pause')}
         onRun={() => action.mutate('run')} actions={
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={'Acciones de ' + job.name}><MoreHorizontal /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button size="icon-sm" variant="ghost" aria-label={'Actions for ' + job.name}><MoreHorizontal /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => open('rename')}>Renombrar</DropdownMenuItem>
-              <DropdownMenuItem variant="destructive" onSelect={() => open('delete')}>Borrar</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => open('rename')}>Rename</DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onSelect={() => open('delete')}>Delete</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         } />
       {action.error && !dialog && <li className="px-4"><RequestState error={action.error} /></li>}
       <Dialog open={Boolean(dialog)} onOpenChange={(open) => { if (!open && !action.isPending) setDialog(undefined) }}>
         <DialogContent>
-          <DialogTitle>{dialog === 'rename' ? 'Renombrar tarea' : 'Borrar tarea'}</DialogTitle>
-          <DialogDescription>{dialog === 'rename' ? 'Escribe el nuevo nombre.' : 'Hermes dejará de ejecutar esta tarea.'}</DialogDescription>
+          <DialogTitle>{dialog === 'rename' ? 'Rename task' : 'Delete task'}</DialogTitle>
+          <DialogDescription>{dialog === 'rename' ? 'Enter a new name.' : 'Hermes will stop running this task.'}</DialogDescription>
           <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); if (dialog) action.mutate(dialog) }}>
-            {dialog === 'rename' && <input className="rounded-lg border px-3 py-2" aria-label="Nombre de tarea" value={name} onChange={(event) => setName(event.target.value)} />}
+            {dialog === 'rename' && <input className="rounded-lg border px-3 py-2" aria-label="Task name" value={name} onChange={(event) => setName(event.target.value)} />}
             <RequestState error={action.error} />
             <Button className="justify-self-end rounded-full" type="submit" variant={dialog === 'delete' ? 'destructive' : 'default'} disabled={action.isPending || (dialog === 'rename' && !name.trim())}>
-              {dialog === 'rename' ? 'Guardar' : 'Borrar'}
+              {dialog === 'rename' ? 'Save' : 'Delete'}
             </Button>
           </form>
         </DialogContent>
@@ -132,8 +132,8 @@ export function TasksPage() {
   })
 
   return (
-    <PageContent className="max-w-[880px]" title="Tareas programadas"
-      description="Describe lo que quieres que Hermes haga y cuándo debe hacerlo.">
+    <PageContent className="max-w-[880px]" title="Scheduled tasks"
+      description="Tell Hermes what to do and when to run it.">
       <form onSubmit={(event) => {
         event.preventDefault()
         if (!draft.trim() || create.isPending) return
@@ -143,19 +143,19 @@ export function TasksPage() {
         } else create.mutate(draft)
       }} className="flex items-center gap-2.5 rounded-[28px] border py-2 pl-[18px] pr-2 shadow-[0_2px_10px_rgba(0,0,0,0.04)] focus-within:border-ring">
         <Clock className="size-[18px] shrink-0 text-muted-foreground" />
-        <input aria-label="Nueva tarea" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={jobPlaceholder}
+        <input aria-label="New task" value={draft} onChange={(event) => setDraft(event.target.value)} placeholder={jobPlaceholder}
           className="min-w-0 flex-1 bg-transparent placeholder:text-muted-foreground/75 focus-visible:outline-none" />
-        <Button size="lg" className="h-10 rounded-full px-[18px]" type="submit" disabled={!draft.trim() || create.isPending}>Crear</Button>
+        <Button size="lg" className="h-10 rounded-full px-[18px]" type="submit" disabled={!draft.trim() || create.isPending}>Create</Button>
       </form>
       <RequestState error={create.error} />
       {!useMocks && <RequestState loading={jobs.isLoading} error={jobs.error} retry={() => { void jobs.refetch() }}
-        empty={jobs.data?.length === 0 ? 'Todavía no hay tareas programadas.' : undefined} />}
+        empty={jobs.data?.length === 0 ? 'No scheduled tasks yet.' : undefined} />}
       {(useMocks ? demo.length : jobs.data?.length) ? (
         <ul className="divide-y divide-border overflow-hidden rounded-2xl border">
           {useMocks ? demo.map((job) => <DemoTaskRow key={job.id} job={job} />) : jobs.data?.map((job) => <LiveTaskRow key={job.id} job={job} />)}
         </ul>
       ) : null}
-      <p className="text-[13px] text-muted-foreground">{useMocks ? 'Las ejecuciones y los horarios de esta vista son de prueba.' : 'La instrucción se enviará a un chat para que Hermes programe la tarea.'}</p>
+      <p className="text-[13px] text-muted-foreground">{useMocks ? 'Schedules and runs are simulated in demo mode.' : 'Hermes receives your request in chat and schedules the task there.'}</p>
     </PageContent>
   )
 }

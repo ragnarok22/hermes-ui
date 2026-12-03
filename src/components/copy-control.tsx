@@ -18,10 +18,10 @@ export function CopyControl({ text, label, visibleLabel = false }: { text: strin
     <span className="inline-flex items-center gap-1">
       <Button type="button" variant="ghost" size={visibleLabel ? 'sm' : 'icon'} aria-label={label} title={label} className="text-muted-foreground" onClick={() => void copy()}>
         {status === 'copied' ? <Check /> : <Copy />}
-        {visibleLabel && (status === 'copied' ? 'Copiado' : label)}
+        {visibleLabel && (status === 'copied' ? 'Copied' : label)}
       </Button>
-      {status === 'copied' && <span className="sr-only" role="status">Copiado al portapapeles.</span>}
-      {status === 'error' && <span role="status" className="text-xs text-muted-foreground">Selecciona el texto para copiarlo.</span>}
+      {status === 'copied' && <span className="sr-only" role="status">Copied to clipboard.</span>}
+      {status === 'error' && <span role="status" className="text-xs text-muted-foreground">Select the text to copy it.</span>}
     </span>
   )
 }

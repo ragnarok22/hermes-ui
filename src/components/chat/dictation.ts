@@ -40,25 +40,25 @@ export function useDictation(onWords: (text: string) => void) {
     }
 
     const current = new SpeechRecognition()
-    current.lang = 'es'
+    current.lang = 'en-US'
     current.onresult = (event) => {
       const transcript = event.results[0]?.[0]?.transcript.trim()
       if (transcript) onWordsRef.current(transcript)
     }
-    current.onerror = () => setStatus('No se pudo usar el dictado.')
+    current.onerror = () => setStatus('Dictation failed.')
     current.onend = () => {
       recognition.current = null
       setActive(false)
-      setStatus((message) => message === 'Escuchando…' ? '' : message)
+      setStatus((message) => message === 'Listening…' ? '' : message)
     }
 
     try {
       current.start()
       recognition.current = current
       setActive(true)
-      setStatus('Escuchando…')
+      setStatus('Listening…')
     } catch {
-      setStatus('No se pudo iniciar el dictado.')
+      setStatus('Could not start dictation.')
     }
   }
 

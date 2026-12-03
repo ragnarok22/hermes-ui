@@ -41,7 +41,7 @@ export function EmptyPage({ title }: { title: string }) {
       <TopBar />
       <div className="m-auto grid justify-items-center gap-4 p-6">
         <h1 className="text-center text-xl font-semibold">{title}</h1>
-        <Button asChild className="rounded-full"><Link to="/">Nuevo chat</Link></Button>
+        <Button asChild className="rounded-full"><Link to="/">New chat</Link></Button>
       </div>
     </>
   )

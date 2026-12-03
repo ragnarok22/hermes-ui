@@ -24,7 +24,7 @@ export async function hermesFetch(path: `/${string}`, init: RequestInit = {}) {
     response = await fetch('/hermes' + path, { ...init, cache: 'no-store' })
   } catch (error) {
     if (init.signal?.aborted) throw error
-    throw new ApiError('No se pudo conectar con Hermes.', 0)
+    throw new ApiError('Could not connect to Hermes.', 0)
   }
   if (response.ok) return response
 
@@ -32,9 +32,9 @@ export async function hermesFetch(path: `/${string}`, init: RequestInit = {}) {
   const details = isRecord(body) ? (body.error ?? body.detail) : undefined
   const message = typeof details === 'string' ? details : isRecord(details) ? details.message : undefined
   const code = isRecord(details) && typeof details.code === 'string' ? details.code : undefined
-  if (response.status === 401) throw new ApiError('Hermes rechazó la clave del servidor.', 401, code)
-  if (response.status === 404) throw new ApiError('Hermes no encontró el recurso o no ofrece este endpoint.', 404, code)
-  throw new ApiError(typeof message === 'string' ? message : `Hermes respondió con HTTP ${response.status}.`, response.status, code)
+  if (response.status === 401) throw new ApiError('Hermes rejected the server API key.', 401, code)
+  if (response.status === 404) throw new ApiError('The resource or endpoint is unavailable on this Hermes server.', 404, code)
+  throw new ApiError(typeof message === 'string' ? message : `Hermes returned HTTP ${response.status}.`, response.status, code)
 }
 
 export async function request<T>(path: `/${string}`, init: RequestInit = {}): Promise<T> {

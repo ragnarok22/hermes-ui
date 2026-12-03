@@ -80,9 +80,9 @@ curl -fsS http://127.0.0.1:8080/hermes/v1/capabilities
 
 A JSON capabilities response confirms that the proxy reached the gateway with its server-side key. A `401` points to a mismatched API key, a `404` may indicate an unsupported endpoint or an incorrect base URL, and a `502` indicates an upstream connection problem or redirect. Adjust the URL or settings and restart the UI server after changing its environment.
 
-- Open **Nuevo chat** and send a short message to verify that the reply streams. The sidebar lists previous sessions.
+- Open **New chat** and send a short message to verify that the reply streams. The sidebar lists previous sessions.
 - Open **Skills** to see the installed skills. The optional Dashboard connection enables changes and catalog search.
-- Open **Tareas programadas** to see and manage jobs. Creating a task opens a chat for Hermes to interpret the schedule. The agent needs its cron tool enabled to create the job.
+- Open **Scheduled tasks** to see and manage jobs. Creating a task opens a chat for Hermes to interpret the schedule. The agent needs its cron tool enabled to create the job.
 
 ## Optional Skills management
 
@@ -115,7 +115,7 @@ HERMES_MEMORY_READ_TOKEN=<separate-memory-read-secret>
 
 Start or restart the Dashboard with `hermes dashboard --host 127.0.0.1 --port 9119 --no-open`. For a named profile, use `hermes --profile <name> dashboard --isolated --host 127.0.0.1 --port 9119 --no-open`. Use the same profile as the gateway, and verify that port 9119 listens on loopback.
 
-Set `HERMES_DASHBOARD_URL=http://127.0.0.1:9119` and `HERMES_DASHBOARD_TOKEN` as described above. Add the separate `HERMES_MEMORY_READ_TOKEN` to the UI environment and restart Hermes UI. The UI and Dashboard both require loopback when Memory is enabled. For Docker on the same Linux host, use the host-network command with `HOST=127.0.0.1`. Open **Memoria** to read both files. To change an entry, ask Hermes in chat.
+Set `HERMES_DASHBOARD_URL=http://127.0.0.1:9119` and `HERMES_DASHBOARD_TOKEN` as described above. Add the separate `HERMES_MEMORY_READ_TOKEN` to the UI environment and restart Hermes UI. The UI and Dashboard both require loopback when Memory is enabled. For Docker on the same Linux host, use the host-network command with `HOST=127.0.0.1`. Open **Memory** to read both files. To change an entry, ask Hermes in chat.
 
 ## Install on a phone
 
