@@ -1,4 +1,5 @@
 import {
+  ArrowUpCircle,
   Bookmark,
   ChevronDown,
   Clock,
@@ -23,6 +24,7 @@ import {
   useSessions,
   type HermesSession,
 } from '@/api/sessions'
+import { uiVersion, useUpdates } from '@/api/updates'
 import hermesLogo from '@/assets/hermes-logo.webp'
 import { RequestState } from '@/components/request-state'
 import { SessionActions } from '@/components/session-actions'
@@ -31,6 +33,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Sidebar } from '@/components/ui/sidebar'
+import { isUpdateAvailable } from '@/lib/update-status'
 import { cn } from '@/lib/utils'
 import { mockupData } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
@@ -162,9 +165,11 @@ function SidebarNavigation({
 function SidebarFooter({
   health,
   onNavigate,
+  updateAvailable,
 }: {
   health: ReturnType<typeof useServerHealth>
   onNavigate?: () => void
+  updateAvailable: boolean
 }) {
   const theme = useDemo((state) => state.theme)
   const toggleTheme = useDemo((state) => state.toggleTheme)
@@ -180,6 +185,20 @@ function SidebarFooter({
 
   return (
     <div className="relative mt-1 shrink-0 border-t border-sidebar-border pt-2 pr-[50px] group-data-[collapsible=icon]/sidebar:pr-0 group-data-[collapsible=icon]/sidebar:pb-10 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out">
+      {updateAvailable && (
+        <Link
+          to="/diagnostics#updates"
+          onClick={onNavigate}
+          title="Update available"
+          className={cn(
+            sidebarNavClasses,
+            'mb-1 min-h-11 bg-amber-300 font-medium whitespace-nowrap text-amber-950 hover:bg-amber-400 md:min-h-9 dark:hover:bg-amber-200',
+          )}
+        >
+          <ArrowUpCircle aria-hidden="true" size={18} />
+          <span className={sidebarLabelClasses}>Update available</span>
+        </Link>
+      )}
       <NavLink
         to="/diagnostics"
         onClick={onNavigate}
@@ -236,12 +255,14 @@ function SidebarContent({
   onSearch,
   onNavigate,
   health,
+  updateAvailable,
 }: {
   collapsed?: boolean
   onToggle: () => void
   onSearch: (trigger: HTMLButtonElement) => void
   onNavigate?: () => void
   health: ReturnType<typeof useServerHealth>
+  updateAvailable: boolean
 }) {
   const demo = useDemo((state) => state.sessions)
   const { head, older, hasMore } = useSessionHistory()
@@ -408,7 +429,7 @@ function SidebarContent({
         </div>
       </nav>
 
-      <SidebarFooter health={health} onNavigate={onNavigate} />
+      <SidebarFooter health={health} onNavigate={onNavigate} updateAvailable={updateAvailable} />
     </div>
   )
 }
@@ -511,8 +532,19 @@ function ChatSearch({ onSelect }: { onSelect: () => void }) {
   )
 }
 
+export type AppLayoutContext = {
+  health: ReturnType<typeof useServerHealth>
+  updates: ReturnType<typeof useUpdates>
+}
+
 export function AppLayout() {
   const health = useServerHealth()
+  const updates = useUpdates()
+  const releases = updates.isError ? undefined : updates.data
+  const updateAvailable =
+    isUpdateAvailable(uiVersion, releases?.hermesUi?.version) === true ||
+    (!health.isError &&
+      isUpdateAvailable(health.data?.version, releases?.hermesAgent?.version) === true)
   const theme = useDemo((state) => state.theme)
   const desktopOpen = useDemo((state) => state.sidebarOpen)
   const setDesktopOpen = useDemo((state) => state.setSidebarOpen)
@@ -560,6 +592,7 @@ export function AppLayout() {
           onToggle={() => setDesktopOpen(!desktopOpen)}
           onSearch={openSearch}
           health={health}
+          updateAvailable={updateAvailable}
         />
       </Sidebar>
       <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
@@ -606,11 +639,12 @@ export function AppLayout() {
                 onNavigate={closeDrawer}
                 onSearch={openSearch}
                 health={health}
+                updateAvailable={updateAvailable}
               />
             </SheetContent>
           </Sheet>
         </div>
-        <Outlet context={health} />
+        <Outlet context={{ health, updates } satisfies AppLayoutContext} />
       </main>
     </div>
   )

@@ -1,11 +1,15 @@
-import { RefreshCw } from 'lucide-react'
-import { useOutletContext } from 'react-router-dom'
+import { ArrowUpRight, RefreshCw } from 'lucide-react'
+import { useEffect, useRef } from 'react'
+import { useLocation, useOutletContext } from 'react-router-dom'
 import { isRecord, useMocks } from '@/api/client'
-import { getServerStatus, type useServerHealth } from '@/api/server-health'
+import { getServerStatus } from '@/api/server-health'
+import { uiVersion, type Release } from '@/api/updates'
+import type { AppLayoutContext } from '@/components/app-layout'
 import { PageContent } from '@/components/page-content'
 import { RequestState } from '@/components/request-state'
 import { StatusLabel } from '@/components/server-status'
 import { Button } from '@/components/ui/button'
+import { isUpdateAvailable } from '@/lib/update-status'
 import { cn } from '@/lib/utils'
 
 const checks = [
@@ -116,8 +120,128 @@ function DiagnosticCheck({
   )
 }
 
+function VersionDetails({
+  name,
+  installed,
+  release,
+  checking,
+}: {
+  name: string
+  installed?: string
+  release?: Release | null
+  checking: boolean
+}) {
+  const available = isUpdateAvailable(installed, release?.version)
+  const update = available ? release : undefined
+
+  let label = 'Could not check for updates'
+  if (update) label = `Update available · ${update.version}`
+  else if (available === false) label = 'Up to date'
+  else if (checking) label = 'Checking…'
+
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+      <div className="min-w-0">
+        <h3 className="text-sm font-medium">{name}</h3>
+        <p className="text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+          {installed ? `Installed: ${installed}` : 'Version not reported'}
+        </p>
+      </div>
+      {!useMocks && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span role="status">
+            <StatusLabel label={label} tone={update ? 'warning' : 'neutral'} />
+          </span>
+          {update && (
+            <a
+              href={update.url}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`View ${name} release notes for ${update.version}`}
+              className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline underline-offset-2"
+            >
+              Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
+            </a>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function VersionsAndUpdates({ health, updates }: AppLayoutContext) {
+  const releases = updates.isError ? undefined : updates.data
+  const updatesSection = useRef<HTMLElement>(null)
+  const { hash, key } = useLocation()
+
+  useEffect(() => {
+    if (hash === '#updates') updatesSection.current?.focus()
+  }, [hash, key])
+
+  return (
+    <section
+      id="updates"
+      ref={updatesSection}
+      tabIndex={-1}
+      aria-labelledby="updates-title"
+      className="scroll-mt-4 rounded-2xl border"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
+        <div>
+          <h2 id="updates-title" className="text-sm font-semibold">
+            Versions and updates
+          </h2>
+          {useMocks && (
+            <p className="text-xs text-muted-foreground">Update checks are off in demo mode.</p>
+          )}
+          {releases && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Last checked{' '}
+              <time dateTime={new Date(releases.checkedAt).toISOString()}>
+                {time.format(releases.checkedAt)}
+              </time>
+            </p>
+          )}
+        </div>
+        {!useMocks && (
+          <Button
+            type="button"
+            variant="outline"
+            className="rounded-full"
+            disabled={updates.isFetching || updates.isPaused}
+            onClick={() => {
+              void updates.refetch()
+              void health.refetch({ cancelRefetch: false })
+            }}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={cn(updates.isFetching && 'motion-safe:animate-spin')}
+            />
+            {updates.isFetching ? 'Checking…' : 'Check for updates'}
+          </Button>
+        )}
+      </div>
+      <ul role="list" className="divide-y">
+        <VersionDetails
+          name="Hermes Agent"
+          installed={health.data?.version}
+          release={health.isError ? undefined : releases?.hermesAgent}
+          checking={health.isLoading || updates.isLoading}
+        />
+        <VersionDetails
+          name="Hermes UI"
+          installed={uiVersion}
+          release={releases?.hermesUi}
+          checking={updates.isLoading}
+        />
+      </ul>
+    </section>
+  )
+}
+
 export function DiagnosticsPage() {
-  const query = useOutletContext<ReturnType<typeof useServerHealth>>()
+  const { health: query, updates } = useOutletContext<AppLayoutContext>()
   const { data } = query
   const status = getServerStatus(data, query.error)
 
@@ -142,12 +266,12 @@ export function DiagnosticsPage() {
         </Button>
       }
     >
+      <VersionsAndUpdates health={query} updates={updates} />
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-sidebar px-4 py-3">
         <div role="status" className="text-sm font-medium">
           <StatusLabel {...status} />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {data?.version && <span>Hermes {data.version}</span>}
           {useMocks ? (
             <span>Sample checks</span>
           ) : (

@@ -94,7 +94,9 @@ The default `stable` tag tracks the latest stable image. To pin a specific relea
 
 To try a preview, download `compose.yaml` from its prerelease page or pin your existing install to its tag, such as `v1.3.0-beta.1`.
 
-For new-version notifications, select **Watch → Custom → Releases** on the [GitHub repository](https://github.com/ragnarok22/hermes-ui). Releases are announced after their Docker images are publicly accessible.
+Open **Server diagnostics** to see the installed versions of Hermes Agent and Hermes UI. The UI checks GitHub for stable releases when opened and hourly while in use. Select **Check for updates** to check on demand; results are cached for five minutes. When an update is available, the yellow sidebar link opens the version details and release notes.
+
+For GitHub notifications, select **Watch → Custom → Releases** on the [repository](https://github.com/ragnarok22/hermes-ui). Releases are announced after their Docker images are publicly accessible.
 
 ### Publish a release
 
