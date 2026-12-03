@@ -1,6 +1,6 @@
 import { ArrowUpRight, RefreshCw } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import { useLocation, useOutletContext } from 'react-router-dom'
+import { Link, useLocation, useOutletContext } from 'react-router-dom'
 import { isRecord } from '@/api/client'
 import { getServerStatus } from '@/api/server-health'
 import { uiVersion, type Release } from '@/api/updates'
@@ -93,6 +93,18 @@ function DiagnosticCheck({
           tone: 'neutral' as const,
         }
   const details = checkMetrics(id, check, gatewayState).filter(([, value]) => value !== undefined)
+  const cleanupDraft =
+    id === 'disk' && check.status === 'degraded'
+      ? [
+          'The connected Hermes gateway reports degraded disk space.',
+          ...details.map(([label, value]) => `${label}: ${value}`),
+          '',
+          'Inspect the affected filesystem using only read-only checks. Do not delete, move, or modify anything, or run any cleanup commands.',
+          'Rank cleanup recommendations by estimated space recovered. For each, explain what can be removed, why it is a candidate, how much space it could free, what it could affect, and how I can remove it manually.',
+          'If you cannot inspect the affected filesystem, tell me which read-only diagnostic commands to run on the gateway host and ask for their output before recommending specific paths.',
+        ].join('\n')
+      : undefined
+
   return (
     <section className="min-w-0 rounded-2xl border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -115,6 +127,13 @@ function DiagnosticCheck({
             </div>
           ))}
         </dl>
+      )}
+      {cleanupDraft && (
+        <Button asChild variant="outline" size="sm" className="mt-3 rounded-full">
+          <Link to="/" state={{ draft: cleanupDraft }}>
+            Get cleanup recommendations
+          </Link>
+        </Button>
       )}
     </section>
   )

@@ -40,6 +40,16 @@ function MemoryBlock({ store, query }: { store: MemoryStore; query: string }) {
     .map((text, index) => ({ text, index }))
     .filter(({ text }) => text.toLocaleLowerCase().includes(needle))
   const usage = `${number.format(used)} / ${number.format(limit)} characters`
+  const optimizeDraft = [
+    `Shorten ${file} for the active Hermes profile. It currently uses ${number.format(used)} characters.`,
+    'Merge duplicate entries and tighten the wording while preserving important facts, preferences, and instructions.',
+    limit > 0
+      ? `Leave room for future entries below the ${number.format(limit)}-character limit, counting entry separators.`
+      : '',
+    'Update only this memory file and summarize what changed.',
+  ]
+    .filter(Boolean)
+    .join(' ')
 
   return (
     <section aria-labelledby={`memory-${id}`} className="overflow-hidden rounded-2xl border">
@@ -74,12 +84,19 @@ function MemoryBlock({ store, query }: { store: MemoryStore; query: string }) {
           />
         </div>
         {nearFull && (
-          <p className="flex gap-1.5 text-[13px] leading-normal text-amber-700 dark:text-amber-400">
-            <CircleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
-            {used >= limit
-              ? 'This memory block has reached its limit.'
-              : 'This memory block is almost full.'}
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex gap-1.5 text-[13px] leading-normal text-amber-700 dark:text-amber-400">
+              <CircleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
+              {used >= limit
+                ? 'This memory block has reached its limit.'
+                : 'This memory block is almost full.'}
+            </p>
+            <Button asChild variant="outline" size="sm" className="rounded-full">
+              <Link to="/" state={{ draft: optimizeDraft }} aria-label={`Optimize ${file}`}>
+                Optimize
+              </Link>
+            </Button>
+          </div>
         )}
       </div>
 
