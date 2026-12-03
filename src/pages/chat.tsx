@@ -363,12 +363,24 @@ function ChatThread({
               }
             />
           )}
-          {busy && !turn?.disconnected && !turn?.controls.length && (
-            <p className="flex items-center gap-2.5 text-sm text-muted-foreground" role="status">
-              <span className="size-2 rounded-full bg-foreground motion-safe:animate-pulse" />
-              Hermes is working…
-            </p>
-          )}
+          <p
+            className="flex items-center gap-2.5 text-sm text-muted-foreground empty:absolute"
+            role="status"
+          >
+            {busy && !turn?.disconnected && !turn?.controls.length && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="working-dots inline-flex shrink-0 items-center gap-1 text-info"
+                >
+                  <span className="size-1.5 rounded-full bg-current" />
+                  <span className="size-1.5 rounded-full bg-current" />
+                  <span className="size-1.5 rounded-full bg-current" />
+                </span>
+                Hermes is working…
+              </>
+            )}
+          </p>
         </div>
       </div>
       <div className="px-3 pb-[max(14px,env(safe-area-inset-bottom))] pt-1 sm:px-5">
