@@ -19,7 +19,7 @@ A self-hosted web interface for [Hermes Agent](https://hermes-agent.nousresearch
 
 ## Installation
 
-Follow the [installation guide](INSTALLATION.md), or copy this prompt into Hermes Agent:
+Install the published image with Docker Compose. See the [installation guide](INSTALLATION.md), or copy this prompt into Hermes Agent:
 
 ```text
 Install Hermes UI for my active profile using https://github.com/ragnarok22/hermes-ui/blob/main/INSTALLATION.md.

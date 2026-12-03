@@ -1,15 +1,17 @@
 # Install Hermes UI
 
-Use a recent [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart) installation with a configured model provider for live use. You also need Git and either [Node.js 24](https://nodejs.org/en/download) with npm or [Docker](https://docs.docker.com/get-docker/). Node.js 24 matches the Docker image. To try the interface without an agent, skip to [Demo mode](#demo-mode).
+Use a recent [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart) installation with a configured model provider for live use. The recommended install uses [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2.24 or later. For development or a local build, see [Node.js](#nodejs). To try the interface without an agent, skip to [Demo mode](#demo-mode).
 
 ## When Hermes installs the UI
 
-1. Configure Hermes UI for the active Hermes profile. Use the local [Node.js setup](#nodejs) unless the user asks for [Docker](#docker).
+1. Configure Hermes UI for the active Hermes profile. Install the published [Docker image](#docker) when Docker Compose is available, or use the [Node.js setup](#nodejs).
 2. Reuse the existing gateway and API key when available, preserve the profile's configuration, keep services on loopback, and keep credentials out of chat and logs.
 3. If restarting the gateway would interrupt the current conversation, tell the user how to resume before restarting it.
 4. [Verify that the UI can reach the gateway](#verify-and-use-the-ui), then give the user the local URL and show them how to start a chat, browse skills, and manage scheduled tasks.
 
 ## Enable the Hermes API
+
+If the API is already enabled and its health check passes, skip to [Docker](#docker).
 
 1. Edit the `.env` for the profile you want to connect. The default is `~/.hermes/.env`. A standard named profile uses `~/.hermes/profiles/<name>/.env`. Update the relevant entries in place. Keep the current API key and port if they are already configured. Otherwise, create a strong random key and keep it private.
 
@@ -25,16 +27,81 @@ Use a recent [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-s
 
 The [Hermes API reference](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server) and [profile guide](https://hermes-agent.nousresearch.com/docs/user-guide/profiles) cover the gateway settings.
 
-## Get the source
+## Docker
+
+The published image supports Linux on x86-64 and ARM64. If the gateway runs on the same Linux host and listens on loopback, use the default Compose file. It uses [host networking](https://docs.docker.com/engine/network/drivers/host/) so the UI can reach the gateway and listen only on `127.0.0.1`. For a gateway at a private address reachable from the container, see [Private bridge network](#private-bridge-network) before starting the UI.
+
+1. Download `compose.yaml` from the [latest release](https://github.com/ragnarok22/hermes-ui/releases/latest) into an empty directory, or run:
+
+   ```sh
+   mkdir -p hermes-ui
+   cd hermes-ui
+   curl -fsSLo compose.yaml https://github.com/ragnarok22/hermes-ui/releases/latest/download/compose.yaml
+   ```
+
+2. Start Hermes UI and find the private setup link.
+
+   ```sh
+   docker compose up -d
+   docker compose logs hermes-ui
+   ```
+
+3. Open the private link. Enter the gateway's base URL without `/v1` (normally `http://127.0.0.1:8642` with host networking) and its `API_SERVER_KEY`. Then open [http://127.0.0.1:8080](http://127.0.0.1:8080) and [verify the connection](#verify-and-use-the-ui).
+
+The setup link works until setup succeeds or the container restarts. Keep it private. Compose stores the connection in the `hermes-ui-config` volume, which is reused when the container is replaced. For an unattended install, put `HERMES_URL` and `HERMES_API_KEY` in a private `.env.docker` next to `compose.yaml`; Compose also reads other server settings from that file. Use `docker compose stop` and `docker compose start` to stop and resume the service.
+
+### Private bridge network
+
+Use this option when the gateway has a private address reachable from the container. The UI is published on host loopback; use Docker Engine 28 or later for loopback port publishing.
+
+```sh
+docker network create hermes-ui-private
+docker network inspect -f '{{ (index .IPAM.Config 0).Gateway }}' hermes-ui-private
+```
+
+Set `TRUSTED_PROXY_IPS` in `.env.docker` to the exact bridge gateway IP printed above. Save this override as `compose.override.yaml` next to `compose.yaml`:
+
+```yaml
+services:
+  hermes-ui:
+    network_mode: !reset null
+    networks:
+      - private
+    environment:
+      HOST: 0.0.0.0
+    ports:
+      - '127.0.0.1:8080:8080'
+
+networks:
+  private:
+    name: hermes-ui-private
+    external: true
+```
+
+Continue with step 2 above. During setup, use the gateway address as seen from the container. If you change the published host port, use that port in the private setup link and keep the link's fragment.
+
+### Update Hermes UI
+
+From the directory containing `compose.yaml`, run:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+The default `stable` tag tracks the latest stable image. To pin a specific release, set `HERMES_UI_TAG` in the Compose project's `.env` to a published tag such as `v1.2.3`. To upgrade a pinned install, change that tag before running the update command. The `hermes-ui-config` volume retains the gateway connection.
+
+For new-version notifications, select **Watch → Custom → Releases** on the [GitHub repository](https://github.com/ragnarok22/hermes-ui). Releases are announced after their Docker images are publicly accessible.
+
+## Node.js
+
+Install Git and [Node.js 24](https://nodejs.org/en/download) with npm, then get the source:
 
 ```sh
 git clone https://github.com/ragnarok22/hermes-ui.git
 cd hermes-ui
 ```
 
-Run the commands below from this directory.
-
-## Node.js
+Run the commands below from the source directory:
 
 ```sh
 npm ci
@@ -57,32 +124,6 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The local server binds to `
 
 For development, run `npm run dev`. Use the private setup link if the server prints one. Otherwise open the URL Vite prints, normally `http://localhost:5173`.
 
-## Docker
-
-```sh
-docker build -t hermes-ui .
-```
-
-If the gateway runs on the same Linux host and binds to loopback, use [host networking](https://docs.docker.com/engine/network/drivers/host/). This gives the container access to the host's gateway while the UI itself binds to loopback.
-
-```sh
-docker run -it --name hermes-ui --network host -e HOST=127.0.0.1 \
-  -v hermes-ui-config:/config hermes-ui
-```
-
-If the gateway has a private address reachable from the container, use a dedicated bridge network and publish the UI on host loopback. Use Docker Engine 28 or later for loopback port publishing. Add the bridge gateway's exact IP to `TRUSTED_PROXY_IPS` so the UI accepts the host's forwarded connection. Enter the gateway address as seen from the container during setup. See [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/).
-
-```sh
-docker network create hermes-ui-private
-bridge_gateway=$(docker network inspect -f '{{ (index .IPAM.Config 0).Gateway }}' hermes-ui-private)
-docker run -it --name hermes-ui --network hermes-ui-private \
-  -e HOST=0.0.0.0 -e "TRUSTED_PROXY_IPS=${bridge_gateway:?Missing Docker bridge gateway IP}" \
-  -p 127.0.0.1:8080:8080 \
-  -v hermes-ui-config:/config hermes-ui
-```
-
-Choose one command above. On first run, open the private setup link from the container output or `docker logs hermes-ui`. If the UI uses a different host port, use that port in the link and keep its fragment. The named volume retains the setup file between container replacements. To skip setup, supply the UI variables with `--env-file .env` or a secret manager. Keep the volume private because it can contain the API key. Use `docker stop hermes-ui` to stop the container and `docker start hermes-ui` to resume it after initial setup.
-
 ## Verify and use the UI
 
 Check the proxy from the UI host.
@@ -101,7 +142,7 @@ A JSON capabilities response confirms that the proxy reached the gateway with it
 
 The UI server can use an existing private Dashboard that supports deployment session-token authentication. Keep the Dashboard bound to loopback when running it on the same host with `hermes dashboard --no-open --host 127.0.0.1 --port 9119`. Provision a Dashboard token separately from the gateway key using the [Hermes Dashboard session-token instructions](https://hermes-agent.nousresearch.com/docs/user-guide/features/web-dashboard#deployment-session-token-provider-token-only-deployments).
 
-Once the Dashboard accepts that token, add both settings to the UI server's environment and restart it. For Docker, use the Dashboard URL as seen from the container.
+Once the Dashboard accepts that token, add both settings to the UI server's environment. For Docker, use the Dashboard URL as seen from the container, add the settings to `.env.docker`, and run `docker compose up -d` to apply them. For Node.js, restart the server.
 
 ```dotenv
 HERMES_DASHBOARD_URL=http://127.0.0.1:9119
@@ -112,7 +153,7 @@ Hermes UI sends this secret from the server in `X-Hermes-Session-Token`. Confirm
 
 ## Optional read-only Memory
 
-Run these commands on the Hermes host as the user who runs the Dashboard.
+Run these commands from a [source checkout](#nodejs) on the Hermes host as the user who runs the Dashboard.
 
 ```sh
 mkdir -p ~/.hermes/plugins
@@ -128,7 +169,7 @@ HERMES_MEMORY_READ_TOKEN=<separate-memory-read-secret>
 
 Start or restart the Dashboard with `hermes dashboard --host 127.0.0.1 --port 9119 --no-open`. For a named profile, use `hermes --profile <name> dashboard --isolated --host 127.0.0.1 --port 9119 --no-open`. Use the same profile as the gateway, and verify that port 9119 listens on loopback.
 
-Set `HERMES_DASHBOARD_URL=http://127.0.0.1:9119` and `HERMES_DASHBOARD_TOKEN` as described above. Add the separate `HERMES_MEMORY_READ_TOKEN` to the UI environment and restart Hermes UI. The UI and Dashboard both require loopback when Memory is enabled. For Docker on the same Linux host, use the host-network command with `HOST=127.0.0.1`. Open **Memory** to read both files. To change an entry, ask Hermes in chat.
+Set `HERMES_DASHBOARD_URL=http://127.0.0.1:9119` and `HERMES_DASHBOARD_TOKEN` as described above. Add the separate `HERMES_MEMORY_READ_TOKEN` to the UI environment and apply the settings the same way. The UI and Dashboard both require loopback when Memory is enabled. For Docker on the same Linux host, use the default Compose configuration. Open **Memory** to read both files. To change an entry, ask Hermes in chat.
 
 ## Install on a phone
 
@@ -147,7 +188,7 @@ After the first online visit, the cached interface can reopen offline. Live chat
 
 Set `VITE_USE_MOCKS=true` in the UI's `.env` and run `npm run dev`. Open `/c/staging-deploy` for a sample chat with tool activity and an approval. To run the demo as a production build, keep the flag set for both `npm run build` and `npm start`. Rebuild after changing the flag.
 
-For a Docker demo on Linux, use a separate image and a loopback listener with host networking.
+For a Docker demo on Linux, run these commands from a [source checkout](#nodejs). The demo uses a separate image and a loopback listener with host networking.
 
 ```sh
 docker build --build-arg VITE_USE_MOCKS=true -t hermes-ui-demo .
