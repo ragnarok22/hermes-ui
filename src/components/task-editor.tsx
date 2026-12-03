@@ -6,6 +6,7 @@ import { modelKey, useModels } from '@/api/models'
 import { useSkills } from '@/api/skills'
 import { RequestState } from '@/components/request-state'
 import { TaskPicker } from '@/components/task-picker'
+import { TaskTimezone } from '@/components/task-timezone'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -14,10 +15,6 @@ import { cn } from '@/lib/utils'
 
 const fieldClass =
   'min-h-10 w-full min-w-0 rounded-lg border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring'
-const timezoneOptions = [
-  { value: '', label: 'Profile default' },
-  ...['UTC', ...Intl.supportedValuesOf('timeZone')].map((zone) => ({ value: zone, label: zone })),
-]
 
 function readFields(job?: HermesJob): JobFields {
   const schedule = job?.schedule
@@ -33,7 +30,7 @@ function readFields(job?: HermesJob): JobFields {
             ? `every ${schedule.minutes}m`
             : (job?.schedule_display ?? ''))),
     prompt: job?.prompt?.trim() ?? '',
-    timezone: job?.timezone ?? null,
+    timezone: job ? (job.timezone ?? null) : new Intl.DateTimeFormat().resolvedOptions().timeZone,
     skills: job?.skills ?? (job?.skill ? [job.skill] : []),
     deliver: job?.deliver || 'local',
     no_agent: Boolean(job?.no_agent),
@@ -226,7 +223,7 @@ export function TaskEditor({
         >
           <fieldset disabled={submit.isPending} className="grid min-w-0 gap-4">
             <label className="grid gap-1.5 font-medium">
-              Task name
+              Name
               <input
                 className={fieldClass}
                 required
@@ -255,13 +252,7 @@ export function TaskEditor({
               </div>
               <div className="grid min-w-0 gap-1.5 font-medium">
                 <span>Time zone</span>
-                <TaskPicker
-                  label="Time zone"
-                  value={draft.timezone ?? ''}
-                  options={timezoneOptions}
-                  onSelect={(zone) => set('timezone', zone || null)}
-                  allowCustom
-                />
+                <TaskTimezone value={draft.timezone} onSelect={(zone) => set('timezone', zone)} />
               </div>
             </div>
             {scriptOnly ? (

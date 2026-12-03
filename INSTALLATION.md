@@ -2,7 +2,7 @@
 
 Use a recent [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart) installation with a configured model provider. The recommended install uses [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2.24.4 or later. For development or a local build, see [Node.js](#nodejs).
 
-Keep the [Hermes gateway running with its API enabled](#enable-the-hermes-api). It handles scheduled tasks, including schedules, time zones, skills, delivery, and run status. To create or edit script-only tasks or choose a model per task, also run the [Hermes Dashboard](#optional-dashboard-connection) for the same profile and connect it to Hermes UI.
+Keep the [Hermes gateway running with its API enabled](#enable-the-hermes-api). It handles scheduled tasks, including schedules, time zones, skills, delivery, and run status. To choose a configured delivery channel, create or edit script-only tasks, or choose a model per task, also connect the [Hermes Dashboard](#optional-dashboard-connection) for the same profile.
 
 ## When Hermes installs the UI
 
@@ -150,7 +150,7 @@ A JSON capabilities response confirms that the proxy reached the gateway with it
 
 - Open **New chat** and send a short message to verify that the reply streams. The sidebar lists previous sessions.
 - Open **Skills** to see the installed skills. The optional Dashboard connection enables changes and catalog search.
-- Open **Scheduled tasks → New task** to set a schedule, time zone, skills, and delivery target. With the Dashboard connected, the editor also shows **Run a script only** and a **Model** picker. Choose **Ask Hermes** to describe a task in chat instead; that path requires Hermes's cron tool. The task list shows run status, the last error, and consecutive execution failures when the gateway reports them.
+- Open **Scheduled tasks → New task** to set a schedule and choose skills. New tasks default to your browser's time zone. With the Dashboard connected, **Deliver to** lists configured channels and **Advanced** lets you run only a script or pin a model. Choose **Ask Hermes** to describe a task in chat instead; that path requires Hermes's cron tool. The task list shows run status, the last error, and consecutive execution failures when the gateway reports them.
 
 ## Optional Dashboard connection
 
@@ -175,7 +175,7 @@ curl -fsS http://127.0.0.1:8080/hermes/dashboard/api/skills
 curl -fsS http://127.0.0.1:8080/hermes/dashboard/api/cron/delivery-targets
 ```
 
-The delivery check should return a JSON object with `targets`. Script-only tasks reference an existing file in the selected profile's `scripts` directory. Keep the Dashboard running to change scripts or model pins from Hermes UI. With only the gateway connected, you can still manage the basic task settings and view existing script and model settings.
+The delivery check should return a JSON object with `targets`. With only the gateway connected, the editor offers **Local only** as a new destination. Editing another field keeps any previously saved destination. Script-only tasks reference an existing file in the selected profile's `scripts` directory.
 
 ## Optional read-only Memory
 
