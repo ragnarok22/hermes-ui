@@ -171,23 +171,29 @@ function VersionDetails({
   else if (checking) label = 'Checking…'
 
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-2 px-4 py-4">
-      <div className="min-w-0">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
         <h3 className="text-sm font-medium">{name}</h3>
-        <p className="mt-0.5 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-          {installed ? `Installed: ${installed}` : 'Version not reported'}
+        <p className="min-w-0 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+          {installed && <span className="sr-only">Installed: </span>}
+          {installed || 'Version not reported'}
         </p>
       </div>
       {updateDraft && (
-        <Button asChild size="lg" className="rounded-full px-3">
+        <Button asChild className="rounded-full px-3">
           <Link to="/" state={{ draft: updateDraft }} aria-label="Update Hermes UI">
             <ArrowUp aria-hidden="true" />
             Update
           </Link>
         </Button>
       )}
-      <div className="col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span role="status" className={upToDate ? 'text-success' : undefined}>
+      <div
+        className={cn(
+          'flex min-w-0 gap-x-3 gap-y-1 text-sm text-muted-foreground',
+          updateDraft ? 'col-span-2 flex-wrap items-center' : 'flex-col items-end',
+        )}
+      >
+        <span role="status" className="max-w-full">
           <StatusLabel label={label} tone={tone} />
         </span>
         {update && (
@@ -196,7 +202,7 @@ function VersionDetails({
             target="_blank"
             rel="noreferrer"
             aria-label={`View ${name} release notes for ${update.version}`}
-            className="inline-flex items-center gap-1 rounded-sm font-medium underline underline-offset-2 hover:text-foreground"
+            className="inline-flex items-center gap-1 rounded-sm text-xs font-medium underline underline-offset-2 hover:text-foreground"
           >
             Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
           </a>
