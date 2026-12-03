@@ -1,4 +1,4 @@
-import { ArrowUp, Mic, Paperclip, Plus, Square, X, Zap } from 'lucide-react'
+import { ArrowUp, Mic, Plus, Square, X, Zap } from 'lucide-react'
 import {
   useLayoutEffect,
   useRef,
@@ -27,7 +27,9 @@ import {
 import { createId } from '@/lib/id'
 import { cn } from '@/lib/utils'
 import { isReasoningMode, reasoningLabels } from '@/lib/chat-copy'
+import type { Attachment } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
+import { AttachmentIcon } from './attachment-icon'
 import { ChatCost } from './chat-cost'
 import { useDictation } from './dictation'
 
@@ -73,6 +75,53 @@ function useDraftAttachments() {
   }
 
   return { attachments, setAttachments, fileError, setFileError, selectFiles, removeAttachment }
+}
+
+function DraftAttachmentList({
+  attachments,
+  error,
+  disabled,
+  onRemove,
+}: {
+  attachments: Attachment[]
+  error: string
+  disabled: boolean
+  onRemove: (id: string) => void
+}) {
+  return (
+    <>
+      {attachments.length > 0 && (
+        <ul aria-label="Attachments" className="flex flex-wrap gap-2 px-0.5 pt-0.5">
+          {attachments.map(({ id, name }) => (
+            <li
+              key={id}
+              className="flex max-w-full items-center gap-1.5 rounded-lg bg-muted pl-2 text-sm"
+            >
+              <AttachmentIcon name={name} />
+              <span className="truncate" title={name}>
+                {name}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                disabled={disabled}
+                aria-label={'Remove ' + name}
+                onClick={() => onRemove(id)}
+              >
+                <X />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p role="alert" className="break-words px-1 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </>
+  )
 }
 
 export function Composer({
@@ -149,36 +198,12 @@ export function Composer({
       )}
     >
       <ChatCost estimate={estimatedCost} />
-      {attachments.length > 0 && (
-        <ul aria-label="Attachments" className="flex flex-wrap gap-2 px-0.5 pt-0.5">
-          {attachments.map((file) => (
-            <li
-              key={file.id}
-              className="flex max-w-full items-center gap-1.5 rounded-lg bg-muted pl-2 text-sm"
-            >
-              <Paperclip size={14} className="shrink-0" />
-              <span className="truncate" title={file.name}>
-                {file.name}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                disabled={submitting}
-                aria-label={'Remove ' + file.name}
-                onClick={() => removeAttachment(file.id)}
-              >
-                <X />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {fileError && (
-        <p role="alert" className="break-words px-1 text-xs text-destructive">
-          {fileError}
-        </p>
-      )}
+      <DraftAttachmentList
+        attachments={attachments}
+        error={fileError}
+        disabled={submitting}
+        onRemove={removeAttachment}
+      />
       <textarea
         ref={textarea}
         aria-label="Message to Hermes"

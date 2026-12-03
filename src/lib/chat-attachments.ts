@@ -13,13 +13,23 @@ const imageTypes: Record<string, string> = {
   jpeg: 'image/jpeg',
 }
 
-const textExtensions = new Set(
-  'txt md markdown csv tsv json jsonl yaml yml log toml xml html css js jsx mjs cjs ts tsx py sh bash zsh sql rb go rs java kt swift c h cpp hpp cs php r lua ps1'.split(
-    ' ',
+const textFormats = [
+  ['text', 'txt md markdown log'],
+  ['table', 'csv tsv'],
+  ['data', 'json jsonl yaml yml toml xml'],
+  [
+    'code',
+    'html css js jsx mjs cjs ts tsx py sh bash zsh sql rb go rs java kt swift c h cpp hpp cs php r lua ps1',
+  ],
+] as const
+
+const textKinds = new Map(
+  textFormats.flatMap(([kind, formats]) =>
+    formats.split(' ').map((extension) => [extension, kind] as const),
   ),
 )
 
-export const attachmentAccept = [...Object.keys(imageTypes), ...textExtensions]
+export const attachmentAccept = [...Object.keys(imageTypes), ...textKinds.keys()]
   .map((extension) => `.${extension}`)
   .join(',')
 
@@ -33,15 +43,20 @@ function extensionOf(name: string) {
   return name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : ''
 }
 
+export function attachmentKind(name: string) {
+  const extension = extensionOf(name)
+  return Object.hasOwn(imageTypes, extension) ? 'image' : (textKinds.get(extension) ?? 'file')
+}
+
 export function attachmentError(file: File, current: DraftAttachment[]) {
-  const extension = extensionOf(file.name)
-  const image = Object.hasOwn(imageTypes, extension)
-  if (!image && !textExtensions.has(extension)) return 'Choose a PNG, JPEG, or supported text file.'
+  const kind = attachmentKind(file.name)
+  if (kind === 'file') return 'Choose a PNG, JPEG, or supported text file.'
   if (!file.size) return 'This file is empty.'
   if (current.length >= maxAttachments) return 'You can attach up to 5 files per message.'
+  const image = kind === 'image'
   const total = current.reduce(
     (bytes, { file }) =>
-      Object.hasOwn(imageTypes, extensionOf(file.name)) === image ? bytes + file.size : bytes,
+      (attachmentKind(file.name) === 'image') === image ? bytes + file.size : bytes,
     file.size,
   )
   if (image && total > maxImageBytes) return 'Images can be up to 5 MiB combined.'

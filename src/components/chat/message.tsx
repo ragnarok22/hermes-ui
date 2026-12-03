@@ -1,12 +1,4 @@
-import {
-  ChevronRight,
-  FileText,
-  Globe,
-  Paperclip,
-  RotateCcw,
-  ShieldCheck,
-  Terminal,
-} from 'lucide-react'
+import { ChevronRight, FileText, Globe, RotateCcw, ShieldCheck, Terminal } from 'lucide-react'
 import { Collapsible } from 'radix-ui'
 import { memo, useState } from 'react'
 import type { ApprovalChoice } from '@/api/runs'
@@ -19,6 +11,7 @@ import { ResponseMarkdown } from '@/components/response-markdown'
 import { Button } from '@/components/ui/button'
 import { mockupData, type Message, type ToolCall } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
+import { AttachmentIcon } from './attachment-icon'
 
 const toolIcons = { terminal: Terminal, file: FileText, web: Globe }
 
@@ -190,7 +183,7 @@ export const ChatMessage = memo(function ChatMessage({
                   key={attachment.id}
                   className="flex min-w-0 items-center gap-1.5 rounded-lg border bg-background px-2 py-1 text-sm"
                 >
-                  <Paperclip size={14} className="shrink-0" />
+                  <AttachmentIcon name={attachment.name} />
                   <span>{attachment.name}</span>
                 </li>
               ))}
