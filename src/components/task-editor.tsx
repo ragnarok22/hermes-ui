@@ -202,7 +202,13 @@ export function TaskEditor({
     >
       <DialogContent
         ref={dialogRef}
-        className="p-0 sm:max-w-lg"
+        className="block p-0 sm:max-w-lg"
+        onEscapeKeyDown={(event) => {
+          // A Base UI popup isn't in Radix's dismissable layer stack.
+          if (dialogRef.current?.querySelector('[data-slot="combobox-content"][data-open]')) {
+            event.preventDefault()
+          }
+        }}
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           trigger?.focus()

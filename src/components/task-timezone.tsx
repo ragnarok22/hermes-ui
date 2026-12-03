@@ -49,6 +49,14 @@ const popularZones = [
   'Australia/Sydney',
 ]
 
+function searchText(value: string) {
+  return value
+    .normalize('NFD')
+    .replace(/\p{Mark}/gu, '')
+    .replaceAll('_', ' ')
+    .toLowerCase()
+}
+
 function timezoneGroups(current: string | null): Region[] {
   const now = new Date()
   const defaults = { value: '', items: [{ value: '', label: 'Profile default' }] }
@@ -108,7 +116,7 @@ export function TaskTimezone({
       }}
       autoHighlight
       filter={(zone, query) =>
-        `${zone.label} ${zone.value}`.toLowerCase().includes(query.trim().toLowerCase())
+        searchText(`${zone.label} ${zone.value}`).includes(searchText(query.trim()))
       }
     >
       <ComboboxInput aria-label="Time zone" placeholder="Select a time zone" className="h-10" />
