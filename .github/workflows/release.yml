@@ -12,17 +12,26 @@ defaults:
     shell: bash
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 env:
   IMAGE: ghcr.io/ragnarok22/hermes-ui
   GH_REPO: ${{ github.repository }}
 
 jobs:
+  quality:
+    if: github.repository == 'ragnarok22/hermes-ui'
+    uses: ./.github/workflows/quality.yml
+    with:
+      build-version: ${{ github.ref_name }}
+
   release:
     if: github.repository == 'ragnarok22/hermes-ui'
+    needs: quality
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
     steps:
       - name: Check release version
         id: release
@@ -88,6 +97,7 @@ jobs:
           push: true
           tags: ${{ steps.release.outputs.tags }}
           build-args: HERMES_UI_BUILD_VERSION=${{ github.ref_name }}
+          cache-from: type=gha,scope=hermes-ui
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ github.ref_name }}

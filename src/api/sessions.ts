@@ -5,7 +5,7 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { json, request } from './client.ts'
+import { ApiError, json, request } from './client.ts'
 import { readChatHistory, type WireMessage } from '../lib/chat-history.ts'
 
 export type HermesSession = {
@@ -80,11 +80,14 @@ export function useOlderSessions() {
 function sessionQuery(id: string) {
   return queryOptions({
     queryKey: sessionKeys.detail(id),
-    queryFn: ({ signal }) =>
-      request<{ session: HermesSession }>(sessionPath(id), { signal }).then(
-        ({ session }) => session,
-      ),
+    queryFn: ({ signal }) => getSession(id, signal),
   })
+}
+
+export function getSession(id: string, signal?: AbortSignal) {
+  return request<{ session: HermesSession }>(sessionPath(id), { signal }).then(
+    ({ session }) => session,
+  )
 }
 
 export function useSession(id: string) {
@@ -122,6 +125,7 @@ export async function cacheCreatedSession(query: QueryClient, session: HermesSes
 }
 
 export async function cacheRenamedSession(query: QueryClient, session: HermesSession) {
+  stopOpeningTitle(query, session.id)
   await Promise.all([
     query.cancelQueries({ queryKey: sessionKeys.list }),
     query.cancelQueries({ queryKey: sessionKeys.detail(session.id), exact: true }),
@@ -135,6 +139,7 @@ export async function cacheRenamedSession(query: QueryClient, session: HermesSes
 }
 
 export async function resetSessionHistory(query: QueryClient, deletedId: string) {
+  stopOpeningTitle(query, deletedId)
   await Promise.all([
     query.cancelQueries({ queryKey: sessionKeys.list, exact: true }),
     query.resetQueries({ queryKey: olderSessionsKey, exact: true }),
@@ -145,13 +150,27 @@ export async function resetSessionHistory(query: QueryClient, deletedId: string)
   await refreshSessionHead(query)
 }
 
-export async function refreshSessionAfterRun(query: QueryClient, id: string, openingTurn = false) {
-  const options = sessionQuery(id)
-  const detail = { queryKey: options.queryKey, exact: true }
-  await query.cancelQueries(detail)
-  await query.invalidateQueries({ ...detail, refetchType: 'none' })
-  const session = await query.fetchQuery(options).catch(() => undefined)
-  if (session) updateSessionList(query, session)
+async function refreshSessionDetail(query: QueryClient, id: string, signal?: AbortSignal) {
+  const session = await query
+    .fetchQuery({
+      ...sessionQuery(id),
+      staleTime: 0,
+      retry: false,
+      queryFn: ({ signal: querySignal }) =>
+        getSession(
+          id,
+          AbortSignal.any([querySignal, AbortSignal.timeout(8_000), ...(signal ? [signal] : [])]),
+        ),
+    })
+    .catch(() => undefined)
+  if (session && !signal?.aborted) updateSessionList(query, session)
+  return session
+}
+
+async function refreshRunDetail(query: QueryClient, id: string, signal?: AbortSignal) {
+  if (signal?.aborted) return
+  const session = await refreshSessionDetail(query, id, signal)
+  if (signal?.aborted) return
   const head = query.getQueryData<SessionPage>(sessionKeys.list)
   if (
     session?.last_active == null ||
@@ -161,39 +180,124 @@ export async function refreshSessionAfterRun(query: QueryClient, id: string, ope
     // If detail omits list fields or the chat wasn't in the head, check the authoritative first page.
     await refreshSessionHead(query)
   }
-  if (!openingTurn) return
+}
 
-  // Hermes can replace the initial title asynchronously, even after the first reply ends.
-  for (const wait of [2_000, 5_000, 15_000]) {
-    await new Promise<void>((resolve) => setTimeout(resolve, wait))
-    if (!query.getQueryData(options.queryKey)) return
-    await refreshSessionTitle(query, id)
+type TitlePoll = {
+  finish: (completed: boolean) => Promise<void>
+  cancel: () => void
+}
+
+const titlePolls = new WeakMap<QueryClient, Map<string, TitlePoll>>()
+
+export function stopOpeningTitle(query: QueryClient, id: string) {
+  titlePolls.get(query)?.get(id)?.cancel()
+}
+
+export function watchOpeningTitle(query: QueryClient, id: string, parent?: AbortSignal) {
+  const polls = titlePolls.get(query) ?? new Map<string, TitlePoll>()
+  titlePolls.set(query, polls)
+  const existing = polls.get(id)
+  if (existing) return existing
+
+  const controller = new AbortController()
+  const signal = parent ? AbortSignal.any([parent, controller.signal]) : controller.signal
+  let completed: boolean | undefined
+  let wake: (() => void) | undefined
+  function wait(ms?: number) {
+    if (signal.aborted) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      const timer = ms === undefined ? undefined : setTimeout(end, ms)
+      function end() {
+        clearTimeout(timer)
+        signal.removeEventListener('abort', end)
+        wake = undefined
+        resolve()
+      }
+      wake = end
+      signal.addEventListener('abort', end, { once: true })
+    })
   }
+
+  async function pollTitle() {
+    for (const ms of [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]) {
+      if (completed !== undefined || signal.aborted) break
+      await wait(ms)
+      if (completed !== undefined || signal.aborted) break
+      await refreshSessionDetail(query, id, signal)
+    }
+    if (completed === undefined && !signal.aborted) await wait()
+    await refreshRunDetail(query, id, signal)
+    if (!completed) return
+    // Hermes may replace the initial title after the first reply has ended.
+    for (const ms of [2_000, 5_000, 15_000]) {
+      if (signal.aborted) return
+      await wait(ms)
+      if (signal.aborted || !query.getQueryState(sessionKeys.detail(id))) return
+      await refreshSessionDetail(query, id, signal)
+    }
+  }
+
+  const settled = pollTitle().finally(() => polls.delete(id))
+  const poll = {
+    finish(isCompleted: boolean) {
+      if (completed === undefined) {
+        completed = isCompleted
+        wake?.()
+      }
+      return settled
+    },
+    cancel: () => controller.abort(),
+  }
+  polls.set(id, poll)
+  return poll
 }
 
-export async function refreshSessionTitle(query: QueryClient, id: string) {
-  const session = await query
-    .fetchQuery({ ...sessionQuery(id), retry: false })
-    .catch(() => undefined)
-  // Another detail refetch may have received the title while the sidebar still has an older row.
-  if (session?.title) updateSessionList(query, session)
+export function refreshSessionAfterRun(query: QueryClient, id: string, openingTurn = false) {
+  if (openingTurn) return watchOpeningTitle(query, id).finish(true)
+  return refreshRunDetail(query, id)
 }
 
-export function useMessages(id: string) {
-  return useQuery({
+export function readSessionMessages(query: QueryClient, id: string) {
+  return query.fetchQuery({ ...messagesQuery(id), staleTime: 0, retry: false })
+}
+
+function messagesQuery(id: string) {
+  return queryOptions({
     queryKey: sessionKeys.messages(id),
     queryFn: ({ signal }) =>
       request<{ data: WireMessage[] }>(`${sessionPath(id)}/messages?inline_images=false`, {
-        signal,
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
       }).then(({ data }) => readChatHistory(data)),
-    enabled: Boolean(id),
   })
 }
 
-export async function createSession() {
+export function useMessages(id: string) {
+  return useQuery({ ...messagesQuery(id), enabled: Boolean(id) })
+}
+
+export async function createSession(id?: string, signal?: AbortSignal) {
   // An explicit title is treated as user-authored and prevents Hermes from auto-titling.
-  const { session } = await request<{ session: HermesSession }>('/api/sessions', json('POST', {}))
-  return session
+  try {
+    const response = await request<{ session: HermesSession }>('/api/sessions', {
+      ...json('POST', { id }),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : undefined,
+    })
+    if (!response?.session?.id || (id && response.session.id !== id))
+      throw new Error('Hermes returned an invalid chat receipt.')
+    return response.session
+  } catch (error) {
+    if (
+      !id ||
+      !(error instanceof ApiError) ||
+      error.status !== 409 ||
+      error.code !== 'session_exists'
+    )
+      throw error
+    const timeout = AbortSignal.timeout(8_000)
+    const session = await getSession(id, signal ? AbortSignal.any([signal, timeout]) : timeout)
+    if (session?.id !== id) throw new Error('Hermes returned an invalid chat receipt.')
+    return session
+  }
 }
 
 export function renameSession(id: string, title: string) {

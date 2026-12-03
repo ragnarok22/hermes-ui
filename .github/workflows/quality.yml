@@ -1,0 +1,136 @@
+name: Quality
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      build-version:
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Node 24 checks and image smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run lint:check
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm test
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the application and runtime image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: hermes-ui:smoke
+          build-args: HERMES_UI_BUILD_VERSION=${{ inputs.build-version }}
+          cache-from: type=gha,scope=hermes-ui
+          cache-to: type=gha,scope=hermes-ui,mode=max
+
+      - name: Smoke test the runtime
+        shell: bash
+        run: |
+          container=$(docker run --detach \
+            --env HERMES_URL=http://127.0.0.1:8090 \
+            --env HERMES_API_KEY=ci-smoke-key \
+            hermes-ui:smoke)
+          cleanup() {
+            if [[ $? != 0 ]]; then
+              docker logs "$container" || true
+            fi
+            docker rm --force "$container" >/dev/null
+          }
+          trap cleanup EXIT
+
+          docker exec --interactive "$container" node --input-type=module - <<'NODE'
+          import assert from 'node:assert/strict'
+          import { readFileSync } from 'node:fs'
+          import { createServer } from 'node:http'
+          import { setTimeout } from 'node:timers/promises'
+
+          assert.match(process.version, /^v24\./)
+          const serverUid = readFileSync('/proc/1/status', 'utf8').match(/^Uid:\s+(\d+)/m)?.[1]
+          assert.ok(Number(serverUid) > 0, 'The server must run as a non-root user')
+
+          const models = { object: 'list', data: [{ id: 'ci-fixture', object: 'model' }] }
+          const upstream = createServer((request, response) => {
+            if (
+              request.method !== 'GET' ||
+              request.url !== '/v1/models?fixture=ci' ||
+              request.headers.authorization !== 'Bearer ci-smoke-key'
+            ) {
+              response.writeHead(400).end()
+              return
+            }
+            response.writeHead(200, { 'Content-Type': 'application/json' })
+            response.end(JSON.stringify(models))
+          })
+
+          const get = (path, headers) =>
+            fetch(new URL(path, 'http://127.0.0.1:8080'), { headers, signal: AbortSignal.timeout(2000) })
+
+          async function waitForHealth() {
+            for (let attempt = 0; ; attempt++) {
+              try {
+                return await get('/ui-api/health')
+              } catch (error) {
+                if (attempt === 29) throw error
+                await setTimeout(1000)
+              }
+            }
+          }
+
+          const health = await waitForHealth()
+          assert.equal(health.status, 200, 'Health endpoint without Hermes')
+          assert.equal((await health.json()).status, 'ok', 'Health status')
+
+          const page = await get('/')
+          assert.equal(page.status, 200, 'UI document')
+          const html = await page.text()
+          assert.match(html, /<div id="root"><\/div>/)
+          const entryPoint = html.match(/<script\b[^>]*\bsrc="(\/assets\/[^"]+\.js)"/)?.[1]
+          assert.ok(entryPoint, 'The UI must reference its compiled entry point')
+          const entry = await get(entryPoint, { 'Accept-Encoding': 'gzip' })
+          assert.equal(entry.status, 200, 'Compiled UI entry point')
+          assert.match(entry.headers.get('Content-Type') ?? '', /javascript/)
+          assert.match(entry.headers.get('Cache-Control') ?? '', /\bimmutable\b/)
+          assert.equal(entry.headers.get('Content-Encoding'), 'gzip', 'Static compression')
+          assert.match(entry.headers.get('Vary') ?? '', /Accept-Encoding/i)
+          await entry.body.cancel()
+
+          const worker = await get('/sw.js')
+          assert.equal(worker.status, 200, 'PWA service worker')
+          assert.match(worker.headers.get('Cache-Control') ?? '', /\bno-cache\b/)
+          await worker.body.cancel()
+
+          await new Promise((resolve, reject) => {
+            upstream.once('error', reject).listen(8090, '127.0.0.1', resolve)
+          })
+          try {
+            const proxy = await get('/hermes/v1/models?fixture=ci')
+            assert.equal(proxy.status, 200, 'Hermes gateway proxy')
+            assert.deepEqual(await proxy.json(), models)
+          } finally {
+            upstream.close()
+          }
+          NODE
+
+          docker stop --timeout 15 "$container" >/dev/null
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$container")" = 0

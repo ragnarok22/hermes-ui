@@ -1,6 +1,7 @@
-import type { ReasoningMode } from '@/lib/chat-copy'
-import { json, request } from './client'
-import type { ModelSelection } from './models'
+import type { RunInput, RunPrompt } from '../lib/chat-attachments.ts'
+import type { ReasoningMode } from '../lib/chat-copy.ts'
+import { ApiError, json, request } from './client.ts'
+import type { ModelSelection } from './models.ts'
 
 export type RunStatus = {
   run_id: string
@@ -32,30 +33,73 @@ const chatFormattingInstructions =
   'Include a header separator row in tables and use triple backticks around multiline code. ' +
   'If the user asks for a specific output format, such as raw JSON or plain text, follow that format.'
 
-export function startRun(
+export function runRequestBody(
   sessionId: string,
   input: RunInput,
-  idempotencyKey: string,
   model?: ModelSelection,
-  signal?: AbortSignal,
   mode?: ReasoningMode,
 ) {
   const effort = mode === 'quick' ? 'low' : mode === 'reason' ? 'high' : undefined
-  const modelOptions = effort ? { model_options: { reasoning_effort: effort } } : undefined
-  return request<RunStatus>('/v1/runs', {
-    ...json(
-      'POST',
-      {
-        session_id: sessionId,
-        input,
-        instructions: chatFormattingInstructions,
-        ...model,
-        ...modelOptions,
-      },
-      { 'Idempotency-Key': idempotencyKey },
-    ),
-    signal,
+  return {
+    session_id: sessionId,
+    input,
+    instructions: chatFormattingInstructions,
+    model: model?.model,
+    provider: model?.provider,
+    model_options: effort ? { reasoning_effort: effort } : undefined,
+  }
+}
+
+export function withOriginalPreviews(prompt: RunPrompt, previewIds: (string | null)[]) {
+  const { input, attachments, text } = prompt
+  const content = Array.isArray(input) ? input[0].content : undefined
+  const intro = content?.[0]
+  if (!content || intro?.type !== 'text' || previewIds.length !== attachments.length) return prompt
+  const heading = (files: RunPrompt['attachments']) =>
+    `${text ? `${text}\n\n` : ''}[Hermes UI attachments: ${JSON.stringify(
+      files.map(({ name, previewId }) => (previewId ? { name, previewId } : name)),
+    )}]`
+  if (intro.text !== heading(attachments)) return prompt
+  const restored = attachments.map((attachment, index) => ({
+    ...attachment,
+    previewId: previewIds[index] ?? undefined,
+  }))
+  return {
+    ...prompt,
+    attachments: restored,
+    input: [
+      { role: 'user', content: [{ ...intro, text: heading(restored) }, ...content.slice(1)] },
+    ],
+  } satisfies RunPrompt
+}
+
+export async function startRun(
+  body: ReturnType<typeof runRequestBody>,
+  idempotencyKey: string,
+  signal: AbortSignal,
+) {
+  const started = await request<RunStatus>('/v1/runs', {
+    ...json('POST', body, { 'Idempotency-Key': idempotencyKey }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
   })
+  if (
+    typeof started?.run_id !== 'string' ||
+    !started.run_id.trim() ||
+    typeof started.status !== 'string' ||
+    !started.status
+  )
+    throw new Error('Hermes returned an invalid run receipt.')
+  return started
+}
+
+export function isAdmissionUncertain(error: unknown) {
+  return (
+    !(error instanceof ApiError) ||
+    error.status === 0 ||
+    error.status === 408 ||
+    error.status >= 500 ||
+    error.code === 'idempotency_key_conflict'
+  )
 }
 
 export function runEventsPath(runId: string) {
@@ -112,4 +156,3 @@ export function respondToApproval(
 export function respondToClarification(runId: string, identity: ControlIdentity, answer: string) {
   return request<unknown>(`${runPath(runId)}/clarify`, json('POST', { ...identity, answer }))
 }
-import type { RunInput } from '@/lib/chat-attachments'

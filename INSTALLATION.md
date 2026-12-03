@@ -104,7 +104,7 @@ For GitHub notifications, select **Watch → Custom → Releases** on the [repos
 
 Maintainers push a new `v`-prefixed, Docker-compatible tag from a commit containing the release workflow. A tag like `v1.2.3` updates `stable` and becomes the latest GitHub Release. Tags like `v1.3.0-beta.1` or `v1.3.0-rc.1` publish only their own image tag and are marked as prereleases.
 
-The workflow checks anonymous access to the image before publishing the GitHub Release with generated notes and `compose.yaml` attached. To add a Markdown description above the generated notes, use an annotated tag: `git tag -a v1.2.3 --cleanup=verbatim -F release-notes.md`. GitHub creates the package as private on its first push: make the package public in its settings, then rerun the failed workflow.
+The tagged commit must pass the same Node.js 24 checks and Docker smoke test as pull requests before any image is published. The workflow then checks anonymous access to the image before publishing the GitHub Release with generated notes and `compose.yaml` attached. To add a Markdown description above the generated notes, use an annotated tag: `git tag -a v1.2.3 --cleanup=verbatim -F release-notes.md`. GitHub creates the package as private on its first push: make the package public in its settings, then rerun the failed workflow.
 
 ## Node.js
 
@@ -140,15 +140,18 @@ For development, run `npm run dev`. Use the private setup link if the server pri
 
 ## Verify and use the UI
 
-Check the proxy from the UI host.
+Check the UI process and the gateway from the UI host.
 
 ```sh
+curl -fsS http://127.0.0.1:8080/ui-api/health
 curl -fsS http://127.0.0.1:8080/hermes/v1/capabilities
 ```
 
-A JSON capabilities response confirms that the proxy reached the gateway with its server-side key. A `401` points to a mismatched API key, a `404` may indicate an unsupported endpoint or an incorrect base URL, and a `502` indicates an upstream connection problem or redirect. Adjust the URL or settings and restart the UI server after changing its environment.
+The health endpoint returns `{"status":"ok"}` when the UI server can respond, even if Hermes is down. A JSON capabilities response confirms that the proxy reached the gateway with its server-side key. A `401` points to a mismatched API key, a `404` may indicate an unsupported endpoint or an incorrect base URL, a `502` indicates an upstream connection problem or redirect, and a `504` indicates a timeout. Adjust the URL or settings and restart the UI server after changing its environment.
 
 - Open **New chat** and send a short message to verify that the reply streams. The sidebar lists previous sessions.
+- If a send cannot be confirmed, retry from the same chat with the original message and files in the same order. After a reload, enter the message and select the files again. If the Hermes profile or API key changed, check the existing chat before retrying.
+- **Search chats** matches the titles and previews already loaded. Select **Load older chats** to search another page of history.
 - Open **Skills** to see the installed skills. The optional Dashboard connection enables changes and catalog search.
 - Open **Scheduled tasks → New task** to set a schedule and choose skills. New tasks default to your browser's time zone. With the Dashboard connected, **Deliver to** lists configured channels and **Advanced** lets you run only a script or pin a model. Choose **Ask Hermes** to describe a task in chat instead; that path requires Hermes's cron tool. The task list shows run status, the last error, and consecutive execution failures when the gateway reports them.
 
@@ -208,4 +211,4 @@ Hermes UI accepts loopback connections by default. If the proxy connects from an
 - **Android** — Open the HTTPS URL in Chrome and choose **Install app**, or **Add to Home screen → Install**. [PWA installation guide](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)
 - **iPhone** — Open the HTTPS URL in Safari and choose **Share → Add to Home Screen**. Enable **Open as Web App** if shown. [Apple's Safari guide](https://support.apple.com/guide/iphone/iphea86e5236/ios)
 
-After the first online visit, the cached interface can reopen offline. Live chats and other live Hermes operations require a connection.
+After the first online visit, the cached interface can reopen offline. Live chats and other live Hermes operations require a connection. When the app offers an update, activating it keeps open tabs running. From a tab with an unfinished chat or form, open the updated app in a new tab to keep your work. If you are upgrading from a version that does not show update notices, close all Hermes UI tabs and reopen the app.

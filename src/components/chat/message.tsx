@@ -1,13 +1,27 @@
 import { ShieldCheck } from 'lucide-react'
-import { memo, useState } from 'react'
+import { lazy, memo, Suspense, useState } from 'react'
 import type { ApprovalChoice } from '@/api/runs'
 import type { RunControl } from '@/hooks/use-hermes-runs'
 import type { Message } from '@/lib/chat-types'
+import { appUpdates } from '@/lib/app-updates'
 import { CopyControl } from '@/components/copy-control'
-import { ResponseMarkdown } from '@/components/response-markdown'
 import { Button } from '@/components/ui/button'
 import { SentAttachments } from './attachment-preview'
 import { ToolActivity } from './tool-activity'
+
+function PlainResponse({ text }: { text: string }) {
+  return <p className="whitespace-pre-wrap wrap-anywhere">{text}</p>
+}
+
+const ResponseMarkdown = lazy(() =>
+  import('@/components/response-markdown')
+    .then(({ ResponseMarkdown }) => ({ default: ResponseMarkdown }))
+    .catch((error: unknown) => {
+      // Keep the reply readable if an update or offline visit leaves the chunk unavailable.
+      appUpdates.reportDeferredAssetError(error)
+      return { default: PlainResponse }
+    }),
+)
 
 function Approval({
   command,
@@ -134,7 +148,9 @@ export const ChatMessage = memo(function ChatMessage({ message }: { message: Mes
       {message.activity && <ToolActivity {...message.activity} />}
       {message.text && (
         <>
-          <ResponseMarkdown text={message.text} sources={message.sources} />
+          <Suspense fallback={<PlainResponse text={message.text} />}>
+            <ResponseMarkdown text={message.text} sources={message.sources} />
+          </Suspense>
           <div className="-ml-2 flex gap-0.5">
             <CopyControl text={message.text} label="Copy response" />
           </div>

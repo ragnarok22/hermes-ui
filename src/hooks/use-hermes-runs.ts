@@ -7,19 +7,25 @@ import { jobsKey } from '@/api/jobs'
 import {
   cacheCreatedSession,
   createSession,
+  getSession,
+  readSessionMessages,
   refreshSessionAfterRun,
-  refreshSessionTitle,
   sessionKeys,
+  stopOpeningTitle,
+  watchOpeningTitle,
 } from '@/api/sessions'
 import {
   getRun,
+  isAdmissionUncertain,
   resolveUnknownRun,
   respondToApproval,
   respondToClarification,
   runEventsPath,
+  runRequestBody,
   startRun,
   stopRun,
   unknownRunIdentity,
+  withOriginalPreviews,
   type ApprovalChoice,
   type ControlIdentity,
   type RunStatus,
@@ -29,14 +35,31 @@ import { readSse } from '@/api/sse'
 import type { ModelSelection } from '@/api/models'
 import type { RunPrompt } from '@/lib/chat-attachments'
 import { chatPreview } from '@/lib/chat-copy'
-import type { Attachment, Message, ToolCall } from '@/lib/chat-types'
+import { mergeChatActivity } from '@/lib/chat-history'
+import type { AssistantMessage, Attachment, Message, ToolCall, UserMessage } from '@/lib/chat-types'
 import { createId } from '@/lib/id'
 import { approvalToolId, denyTool, settleTools, updateTools } from '@/lib/tool-activity'
-import { forgetRun, trackedRun, trackRun } from '@/lib/tracked-runs'
+import {
+  admissionFingerprint,
+  canReplayAdmission,
+  forgetRun,
+  openingChat,
+  rememberAdmission,
+  rememberOpeningChat,
+  runTracking,
+  trackRun,
+  type ConversationSource,
+  type PendingAdmission,
+  type TurnAnchor,
+} from '@/lib/tracked-runs'
 
 const validChoices = new Set<ApprovalChoice>(['once', 'session', 'always', 'deny'])
 const terminalStatuses = new Set(['completed', 'failed', 'interrupted', 'cancelled'])
-const openingTitlePollDelays = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]
+const maxLiveOutput = 512_000
+const maxToolPreview = 16_000
+const maxLiveTools = 100
+const maxLiveThoughts = 20
+const maxFinishedOverlays = 16
 
 export type RunControl = ControlIdentity & { key: string } & (
     | { kind: 'approval'; command: string; choices: ApprovalChoice[]; toolId?: string }
@@ -45,12 +68,13 @@ export type RunControl = ControlIdentity & { key: string } & (
 
 export type RunReview = { canResolve: boolean; pending?: boolean; error?: string }
 
-export type LiveTurn = {
+export type LiveTurn = TurnAnchor & {
   key: string
   text?: string
   attachments?: Attachment[]
   openingPreview?: string
   output: string
+  outputTruncated?: boolean
   tools: ToolCall[]
   thoughts?: string[]
   controls: RunControl[]
@@ -65,18 +89,95 @@ export type LiveTurn = {
   checking?: boolean
   review?: RunReview
   reviewed?: boolean
-  before: Set<string>
+  finishedAt?: number
 }
 
-type ActiveRun = {
+type ActiveRun = TurnAnchor & {
   key: string
   id?: string
   cursor?: string
-  openingTurn?: boolean
+  titlePoll?: ReturnType<typeof watchOpeningTitle>
   reconnectable?: boolean
   review?: { identity?: UnknownRunIdentity; pending?: boolean }
   stopRequested: boolean
+  discarded?: boolean
   controller: AbortController
+}
+
+function sameUserMessage(message: UserMessage, turn: LiveTurn) {
+  return (
+    message.text === (turn.text ?? '') &&
+    message.attachments.length === (turn.attachments?.length ?? 0) &&
+    message.attachments.every(({ name }, index) => name === turn.attachments?.[index]?.name)
+  )
+}
+
+export function savedTurnMessages(messages: Message[], turn: LiveTurn) {
+  if (turn.before === undefined) return {}
+  const anchor = turn.before === null ? -1 : messages.findLastIndex(({ id }) => id === turn.before)
+  if (anchor === -1 && turn.before !== null) return {}
+  // Match replies only within the new turn, before the following user's message.
+  let index = anchor + 1
+  while (index < messages.length && messages[index].role !== 'user') index++
+  const user = messages[index]
+  if (user?.role !== 'user' || (turn.text !== undefined && !sameUserMessage(user, turn))) return {}
+  let assistant: AssistantMessage | undefined
+  for (let i = index + 1; i < messages.length; i++) {
+    const message = messages[i]
+    if (message.role === 'user') break
+    if (
+      turn.outputTruncated
+        ? message.text.startsWith(turn.output)
+        : message.text === turn.output || (turn.finishedAt !== undefined && !turn.output)
+    )
+      assistant = message
+  }
+  return { user, assistant }
+}
+
+function historyRepresentsTurn(turn: LiveTurn, messages: Message[]) {
+  if (turn.finishedAt === undefined || !turn.accepted) return false
+  const { user, assistant } = savedTurnMessages(messages, turn)
+  if (!user || !assistant) return false
+  if (!turn.tools.length && !turn.thoughts?.length) return true
+  if (!assistant.activity) return false
+  const merged = mergeChatActivity(assistant.activity, {
+    running: false,
+    tools: turn.tools,
+    thoughts: turn.thoughts,
+  })
+  return (
+    JSON.stringify(merged?.tools) === JSON.stringify(assistant.activity.tools) &&
+    (merged?.thoughts?.length ?? 0) === (assistant.activity.thoughts?.length ?? 0)
+  )
+}
+
+function reconcileTurn(turn: LiveTurn, messages?: Message[]) {
+  if (!messages || !historyRepresentsTurn(turn, messages)) return turn
+  if (!turn.error && !turn.reviewed) return undefined
+  return {
+    key: turn.key,
+    accepted: false,
+    running: false,
+    stopping: false,
+    startedAt: turn.startedAt,
+    finishedAt: turn.finishedAt,
+    error: turn.error,
+    reviewed: turn.reviewed,
+    output: '',
+    tools: [],
+    controls: [],
+  }
+}
+
+function addOutput(turn: LiveTurn, text: string) {
+  if (turn.outputTruncated) return turn
+  const remaining = maxLiveOutput - turn.output.length
+  return {
+    ...turn,
+    output: turn.output + text.slice(0, remaining),
+    outputTruncated: text.length > remaining,
+  }
 }
 
 function controlFrom(
@@ -122,14 +223,14 @@ function addControl(controls: RunControl[], control: RunControl) {
 function applyEvent(turn: LiveTurn, event: Record<string, unknown>) {
   const type = event.event
   if (type === 'message.delta' && typeof event.delta === 'string')
-    return { ...turn, output: turn.output + event.delta }
+    return addOutput(turn, event.delta)
   if (type === 'message.interim' && !event.already_streamed && typeof event.text === 'string') {
-    return { ...turn, output: turn.output + event.text + '\n\n' }
+    return addOutput(turn, event.text + '\n\n')
   }
   if (type === 'reasoning.available' && typeof event.text === 'string') {
-    const thought = event.text.trim()
+    const thought = event.text.trim().slice(0, maxToolPreview)
     if (thought && turn.thoughts?.at(-1) !== thought) {
-      return { ...turn, thoughts: [...(turn.thoughts ?? []), thought] }
+      return { ...turn, thoughts: [...(turn.thoughts ?? []), thought].slice(-maxLiveThoughts) }
     }
   }
   if (type === 'approval.request' || type === 'clarify.request') {
@@ -149,11 +250,37 @@ function applyEvent(turn: LiveTurn, event: Record<string, unknown>) {
     }
   }
   const tools = updateTools(turn.tools, event)
-  return tools === turn.tools ? turn : { ...turn, tools }
+  if (tools === turn.tools) return turn
+  return {
+    ...turn,
+    tools: tools.slice(-maxLiveTools).map((tool) =>
+      (tool.input?.length ?? 0) > maxToolPreview || (tool.output?.length ?? 0) > maxToolPreview
+        ? {
+            ...tool,
+            input: tool.input?.slice(0, maxToolPreview),
+            output: tool.output?.slice(0, maxToolPreview),
+          }
+        : tool,
+    ),
+  }
 }
 
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : 'Could not complete the request.'
+}
+
+export function admissionHelp(pending: PendingAdmission) {
+  if (!canReplayAdmission(pending))
+    return 'The send could not be confirmed and can no longer be retried safely. Check this conversation before sending the request elsewhere.'
+  return 'The send could not be confirmed. To retry, enter the same message and attach the same files in the original order. The original model and reasoning settings will be used.'
+}
+
+async function withSendLock<T>(key: string, send: () => Promise<T>) {
+  if (typeof navigator === 'undefined' || !navigator.locks) return send()
+  return navigator.locks.request('hermes-ui:send:' + key, { ifAvailable: true }, (lock) => {
+    if (!lock) throw new Error('Another tab is already sending this message.')
+    return send()
+  })
 }
 
 function delay(ms: number, signal: AbortSignal) {
@@ -175,17 +302,45 @@ export function useRunController() {
   const query = useQueryClient()
   const [turnStore] = useState(() => createStore<Partial<Record<string, LiveTurn>>>(() => ({})))
   const active = useRef(new Map<string, ActiveRun>())
-  const uncertain = useRef(
-    new Map<string, { key: string; prompt: RunPrompt; model?: ModelSelection }>(),
-  )
+  const opening = useRef(new Set<ConversationSource>())
+  const lifetime = useRef<AbortController>(null)
 
   useEffect(() => {
     const runs = active.current
+    const scope = (lifetime.current ??= new AbortController())
+    const unsubscribe = query.getQueryCache().subscribe((event) => {
+      const [app, resource, id] = event.query.queryKey
+      if (app !== 'hermes' || typeof id !== 'string') return
+      if (resource === 'messages' && event.type === 'updated')
+        reconcileHistory(id, event.query.state.data as Message[] | undefined)
+      if (resource === 'session' && event.type === 'removed') stopOpeningTitle(query, id)
+    })
     return () => {
+      unsubscribe()
+      scope.abort()
+      lifetime.current = null
       for (const run of runs.values()) run.controller.abort()
       runs.clear()
     }
-  }, [])
+
+    function reconcileHistory(id: string, messages: Message[] | undefined) {
+      if (!messages) return
+      turnStore.setState((current) => {
+        const turn = current[id]
+        if (!turn) return current
+        const reconciled = reconcileTurn(turn, messages)
+        if (turn === reconciled) return current
+        const next = { ...current }
+        if (reconciled) next[id] = reconciled
+        else delete next[id]
+        return next
+      }, true)
+    }
+  }, [query, turnStore])
+
+  function scopeSignal() {
+    return (lifetime.current ??= new AbortController()).signal
+  }
 
   function update(id: string, run: ActiveRun, change: (turn: LiveTurn) => LiveTurn) {
     turnStore.setState((current) => {
@@ -199,31 +354,47 @@ export function useRunController() {
   }
 
   function finish(id: string, run: ActiveRun, status: string, output?: string, error?: string) {
-    update(id, run, (turn) => ({
-      ...turn,
-      running: false,
-      stopping: false,
-      controls: [],
-      tools: settleTools(turn.tools, status),
-      output: output || turn.output,
-      checking: false,
-      disconnected: false,
-      review: undefined,
-      reviewed: status === 'reviewed',
-      elapsed: (Date.now() - turn.startedAt) / 1000,
-      error:
-        error ??
-        (status === 'failed'
-          ? 'Hermes could not complete the response.'
-          : status === 'interrupted'
-            ? 'The run was interrupted.'
-            : undefined),
-    }))
-    if (active.current.get(id) === run) {
-      active.current.delete(id)
-      if (run.id) forgetRun(id, run.id)
-    }
-    void refreshSessionAfterRun(query, id, run.openingTurn && status === 'completed')
+    if (active.current.get(id) !== run) return
+    active.current.delete(id)
+    if (run.id) forgetRun(id, run.id)
+    const now = Date.now()
+    const messages = query.getQueryData<Message[]>(sessionKeys.messages(id))
+    turnStore.setState((current) => {
+      const turn = current[id]
+      if (turn?.key !== run.key) return current
+      const settled: LiveTurn = {
+        ...(output ? addOutput({ ...turn, output: '', outputTruncated: false }, output) : turn),
+        running: false,
+        stopping: false,
+        controls: [],
+        tools: settleTools(turn.tools, status),
+        checking: false,
+        disconnected: false,
+        review: undefined,
+        reviewed: status === 'reviewed',
+        finishedAt: now,
+        elapsed: (now - turn.startedAt) / 1000,
+        error:
+          error ??
+          (status === 'failed'
+            ? 'Hermes could not complete the response.'
+            : status === 'interrupted'
+              ? 'The run was interrupted.'
+              : undefined),
+      }
+      const next = { ...current, [id]: reconcileTurn(settled, messages) }
+      if (!next[id]) delete next[id]
+      const overlays = Object.entries(next)
+        .flatMap(([key, item]) =>
+          item?.finishedAt !== undefined && !item.error ? [{ key, at: item.finishedAt }] : [],
+        )
+        .sort((first, second) => first.at - second.at)
+      for (const { key } of overlays.slice(0, Math.max(0, overlays.length - maxFinishedOverlays)))
+        delete next[key]
+      return next
+    }, true)
+    if (run.titlePoll) void run.titlePoll.finish(status === 'completed')
+    else void refreshSessionAfterRun(query, id)
     void query.invalidateQueries({ queryKey: sessionKeys.messages(id) })
     void query.invalidateQueries({ queryKey: jobsKey })
   }
@@ -245,7 +416,9 @@ export function useRunController() {
         stopping: false,
         disconnected: false,
         controls: [],
-        output: status.output || turn.output,
+        ...(status.output
+          ? addOutput({ ...turn, output: '', outputTruncated: false }, status.output)
+          : {}),
         error: undefined,
         review: { canResolve: Boolean(identity) },
       }))
@@ -301,21 +474,14 @@ export function useRunController() {
           }
         }
         if (attempts > 6) {
-          if (missing)
-            finish(
-              id,
-              run,
-              'unavailable',
-              undefined,
-              'Hermes no longer reports this run. Check the result before repeating your request.',
-            )
-          else
-            pauseTracking(
-              id,
-              run,
-              'Connection to the run was lost. Check its status before repeating your request.',
-              true,
-            )
+          pauseTracking(
+            id,
+            run,
+            missing
+              ? 'Hermes no longer reports this run. Check the result before repeating your request.'
+              : 'Connection to the run was lost. Check its status before repeating your request.',
+            !missing,
+          )
           return
         }
         if (attempts > 0)
@@ -361,6 +527,7 @@ export function useRunController() {
             update(id, run, (turn) => ({
               ...turn,
               output: '',
+              outputTruncated: false,
               tools: [],
               thoughts: undefined,
               controls: [],
@@ -387,10 +554,9 @@ export function useRunController() {
 
   async function stop(id: string) {
     const run = active.current.get(id)
-    if (!run || run.stopRequested || run.review) return
+    if (!run?.id || run.stopRequested || run.review || run.reconnectable) return
     run.stopRequested = true
     update(id, run, (turn) => ({ ...turn, stopping: true, error: undefined }))
-    if (!run.id) return
     try {
       await stopRun(run.id)
     } catch (error) {
@@ -400,105 +566,169 @@ export function useRunController() {
   }
 
   async function send(id: string, prompt: RunPrompt, model?: ModelSelection) {
-    if (active.current.has(id)) return false
-    if (restore(id)) return false
-    const { text, attachments, mode, input = text } = prompt
-    const prior = uncertain.current.get(id)
-    const priorInput = prior?.prompt.input ?? prior?.prompt.text
-    const sameRequest =
-      prior &&
-      prior.model?.model === model?.model &&
-      prior.model?.provider === model?.provider &&
-      prior.prompt.mode === mode &&
-      (input === priorInput ||
-        (Array.isArray(input) &&
-          Array.isArray(priorInput) &&
-          JSON.stringify(input) === JSON.stringify(priorInput)))
+    return withSendLock(id, () => admit(id, prompt, model))
+  }
+
+  function showUncertain(id: string, pending: PendingAdmission, error?: string) {
+    setTurn(id, {
+      key: pending.key,
+      before: pending.before,
+      output: '',
+      tools: [],
+      controls: [],
+      running: false,
+      stopping: false,
+      accepted: false,
+      startedAt: pending.createdAt,
+      admissionUncertain: true,
+      error: error ?? admissionHelp(pending),
+    })
+  }
+
+  async function admit(id: string, prompt: RunPrompt, model?: ModelSelection) {
+    if (active.current.has(id) || restore(id)) return false
+    const tracked = runTracking(id)
+    const prior = tracked?.kind === 'admission' ? tracked : undefined
+    if (prior && !canReplayAdmission(prior)) {
+      showUncertain(id, prior)
+      return false
+    }
+    if (prior?.previewIds) prompt = withOriginalPreviews(prompt, prior.previewIds)
+    const { text, attachments, input = text } = prompt
+    const chosenModel = prior ? prior.model : model
+    const mode = prior ? prior.mode : prompt.mode
+    const body = runRequestBody(id, input, chosenModel, mode)
+    const earlierTurn = turnStore.getState()[id]
     const messages = query.getQueryData<Message[]>(sessionKeys.messages(id))
     const run: ActiveRun = {
-      key: sameRequest ? prior.key : createId(),
-      openingTurn: messages?.length === 0,
+      key: prior?.key ?? createId(),
+      before: prior ? prior.before : messages ? (messages.at(-1)?.id ?? null) : undefined,
+      openingTurn: prior ? prior.openingTurn : messages?.length === 0,
       stopRequested: false,
       controller: new AbortController(),
     }
     const signal = run.controller.signal
     active.current.set(id, run)
-    const before = new Set(messages?.map(({ id }) => id))
     setTurn(id, {
       key: run.key,
-      text,
-      attachments,
-      openingPreview: run.openingTurn ? chatPreview(prompt) : undefined,
       output: '',
       tools: [],
       controls: [],
-      running: true,
+      running: false,
       stopping: false,
       accepted: false,
+      checking: true,
       startedAt: Date.now(),
-      before,
+      before: run.before,
     })
+    let pending = prior
+    let started: RunStatus | undefined
     try {
-      let started: RunStatus
-      for (let retry = 0; ; retry++) {
-        try {
-          started = await startRun(id, input, run.key, model, signal, mode)
-          break
-        } catch (error) {
-          if (!(error instanceof ApiError) || !error.retryable || retry >= 2) throw error
-          await delay(500 * 2 ** retry, signal)
+      if (!prior && earlierTurn?.accepted && earlierTurn.finishedAt !== undefined) {
+        // A just-finished reply can still be catching up in the history cache.
+        const recent = await readSessionMessages(query, id).catch(() => undefined)
+        run.before = recent ? (recent.at(-1)?.id ?? null) : undefined
+        update(id, run, (turn) => ({ ...turn, before: run.before }))
+      }
+      const fingerprint = await admissionFingerprint(run.key, body)
+      if (signal.aborted) return false
+      if (prior) {
+        if (fingerprint !== prior.fingerprint || !canReplayAdmission(prior)) {
+          showUncertain(
+            id,
+            prior,
+            !canReplayAdmission(prior)
+              ? admissionHelp(prior)
+              : 'This does not match the pending send. Enter the original message and reattach the original files to retry.',
+          )
+          return false
         }
+        // Verify that the original conversation still exists before replaying.
+        const session = await getSession(id, AbortSignal.any([signal, AbortSignal.timeout(8_000)]))
+        if (session?.id !== id || !canReplayAdmission(prior)) {
+          showUncertain(
+            id,
+            prior,
+            'Could not verify this chat for a safe retry. Open it to check the result.',
+          )
+          return false
+        }
+      } else {
+        pending = {
+          kind: 'admission',
+          key: run.key,
+          createdAt: Date.now(),
+          fingerprint,
+          before: run.before,
+          openingTurn: run.openingTurn,
+          model: chosenModel && { provider: chosenModel.provider, model: chosenModel.model },
+          mode,
+          previewIds: attachments.some(({ previewId }) => previewId)
+            ? attachments.map(({ previewId }) => previewId ?? null)
+            : undefined,
+        }
+        rememberAdmission(id, pending)
       }
-      run.id = started.run_id
-      trackRun(id, run.id)
-      uncertain.current.delete(id)
-      update(id, run, (turn) => ({ ...turn, accepted: true }))
-      if (run.openingTurn) void watchOpeningTitle(id, run).catch(() => undefined)
-      if (started.status === 'unknown') {
-        void stream(id, run, run.id, true)
-        return true
-      }
-      if (run.stopRequested) {
-        run.stopRequested = false
-        void stop(id)
-      }
-      void stream(id, run, run.id)
-      return true
+      started = await startRun(body, run.key, signal)
     } catch (error) {
       if (!signal.aborted) {
-        const retryable = error instanceof ApiError && error.retryable
-        if (retryable) uncertain.current.set(id, { key: run.key, prompt, model })
-        else uncertain.current.delete(id)
-        finish(id, run, 'failed', undefined, errorMessage(error))
-        if (retryable) update(id, run, (turn) => ({ ...turn, admissionUncertain: true }))
+        // A rejection of a retry cannot disprove the original admission.
+        if (pending && (prior || isAdmissionUncertain(error))) {
+          if (error instanceof ApiError && error.code === 'idempotency_key_conflict') {
+            pending = { ...pending, replayBlocked: true }
+            rememberAdmission(id, pending)
+          }
+          showUncertain(id, pending)
+        } else {
+          if (pending) forgetRun(id, run.key)
+          update(id, run, (turn) => ({ ...turn, checking: false, error: errorMessage(error) }))
+        }
       }
       return false
+    } finally {
+      if (!started && active.current.get(id) === run) active.current.delete(id)
     }
-  }
-
-  async function watchOpeningTitle(id: string, run: ActiveRun, attempt = 0): Promise<void> {
-    const signal = run.controller.signal
-    const wait = openingTitlePollDelays[attempt]
-    if (wait === undefined || signal.aborted || active.current.get(id) !== run) return
-
-    await delay(wait, signal).catch(() => undefined)
-    if (signal.aborted || active.current.get(id) !== run) return
-    await refreshSessionTitle(query, id)
-
-    // Measure the next delay from the end of this refresh to keep the polls sequential.
-    return watchOpeningTitle(id, run, attempt + 1)
+    if (run.discarded) return false
+    run.id = started.run_id
+    trackRun(id, run.id, run)
+    prompt.onAccepted?.(attachments)
+    if (signal.aborted) return true
+    update(id, run, (turn) => ({
+      ...turn,
+      accepted: true,
+      text,
+      attachments,
+      openingPreview: run.openingTurn ? chatPreview(prompt) : undefined,
+      checking: started.status === 'unknown',
+      running: started.status !== 'unknown',
+    }))
+    if (run.openingTurn) run.titlePoll = watchOpeningTitle(query, id, scopeSignal())
+    void stream(
+      id,
+      run,
+      run.id,
+      started.status === 'unknown' || terminalStatuses.has(started.status),
+    )
+    return true
   }
 
   function restore(id: string) {
     if (active.current.has(id)) return false
-    const runId = trackedRun(id)
-    if (!runId) return false
+    const tracked = runTracking(id)
+    if (!tracked) return false
+    if (tracked.kind === 'admission') {
+      if (!turnStore.getState()[id]?.admissionUncertain) showUncertain(id, tracked)
+      return false
+    }
     const run: ActiveRun = {
       key: createId(),
-      id: runId,
+      id: tracked.runId,
+      before: tracked.before,
+      openingTurn: tracked.openingTurn,
       stopRequested: false,
       controller: new AbortController(),
     }
+    if (run.openingTurn) run.titlePoll = watchOpeningTitle(query, id, scopeSignal())
     active.current.set(id, run)
     setTurn(id, {
       key: run.key,
@@ -510,9 +740,9 @@ export function useRunController() {
       accepted: true,
       checking: true,
       startedAt: Date.now(),
-      before: new Set(),
+      before: run.before,
     })
-    void stream(id, run, runId, true)
+    void stream(id, run, tracked.runId, true)
     return true
   }
 
@@ -558,22 +788,70 @@ export function useRunController() {
     }
   }
 
-  async function createConversation() {
-    const session = await createSession()
-    void cacheCreatedSession(query, session)
-    query.setQueryData(sessionKeys.messages(session.id), [])
-    return session.id
-  }
-
-  async function openConversation(prompt: RunPrompt, model?: ModelSelection) {
-    const id = await createConversation()
-    void send(id, prompt, model)
-    return id
+  async function openConversation(
+    prompt: RunPrompt,
+    model?: ModelSelection,
+    source: ConversationSource = 'chat',
+  ) {
+    if (opening.current.has(source)) throw new Error('A message is already being sent.')
+    const previous = openingChat(source)
+    const entry = previous ?? { id: `api_${createId()}`, created: false }
+    const { id } = entry
+    opening.current.add(source)
+    rememberOpeningChat(source, entry)
+    const signal = scopeSignal()
+    try {
+      return await withSendLock(id, async () => {
+        if (signal.aborted) throw signal.reason
+        if (!entry.created) {
+          try {
+            const session = await createSession(id, signal)
+            if (openingChat(source)?.id !== id) throw new Error('This chat was closed.')
+            void cacheCreatedSession(query, session)
+            rememberOpeningChat(source, { id, created: true })
+          } catch (error) {
+            if (error instanceof ApiError && !isAdmissionUncertain(error))
+              rememberOpeningChat(source)
+            throw error
+          }
+        }
+        const tracked = runTracking(id)
+        if (!tracked) {
+          if (previous) {
+            try {
+              if ((await readSessionMessages(query, id)).length)
+                throw new Error('This chat already has a message. Open it to check the result.')
+            } catch (error) {
+              if (error instanceof ApiError && error.status === 404) rememberOpeningChat(source)
+              throw error
+            }
+          }
+          if (!previous) query.setQueryData(sessionKeys.messages(id), [])
+        }
+        if (signal.aborted) throw signal.reason
+        if (openingChat(source)?.id !== id) throw new Error('This chat was closed.')
+        if (!(await admit(id, prompt, model)))
+          throw new Error(
+            turnStore.getState()[id]?.error ??
+              'This chat already has a run. Open it to check the result.',
+          )
+        rememberOpeningChat(source)
+        return id
+      })
+    } finally {
+      opening.current.delete(source)
+    }
   }
 
   async function respond(id: string, control: RunControl, value: string) {
     const run = active.current.get(id)
-    if (!run?.id || run.review) return
+    if (
+      !run?.id ||
+      run.review ||
+      run.reconnectable ||
+      !turnStore.getState()[id]?.controls.includes(control)
+    )
+      return
     const { request_id, execution_generation } = control
     const identity = { request_id, execution_generation }
     try {
@@ -614,20 +892,35 @@ export function useRunController() {
     void stream(id, run, run.id, true)
   }
 
-  function retryAdmission(id: string) {
-    const pending = uncertain.current.get(id)
-    if (pending) void send(id, pending.prompt, pending.model)
+  function discardConversation(id: string) {
+    const run = active.current.get(id)
+    if (run) {
+      run.discarded = true
+      run.controller.abort()
+      active.current.delete(id)
+    }
+    const tracked = runTracking(id)
+    if (tracked) forgetRun(id, tracked.kind === 'run' ? tracked.runId : tracked.key)
+    for (const source of ['chat', 'tasks'] as const) {
+      if (openingChat(source)?.id === id) rememberOpeningChat(source)
+    }
+    stopOpeningTitle(query, id)
+    turnStore.setState((current) => {
+      if (!current[id]) return current
+      const next = { ...current }
+      delete next[id]
+      return next
+    }, true)
   }
 
   return {
     turnStore,
-    createConversation,
     openConversation,
+    discardConversation,
     send,
     stop,
     respond,
     reconnect,
-    retryAdmission,
     restore,
     markReviewed,
   }

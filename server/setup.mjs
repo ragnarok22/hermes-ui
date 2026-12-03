@@ -1,21 +1,24 @@
 import { timingSafeEqual } from 'node:crypto'
-import { bodyLimit } from 'hono/body-limit'
 import { parseUrl, saveGateway, validateKey } from './config.mjs'
+import { decodeJson, readBody, requestBodyLimit, requestJson } from './http-body.mjs'
+import { isUpstreamTimeout, upstreamUrl, warnUpstream } from './upstream.mjs'
 
 const noStore = { 'Cache-Control': 'no-store' }
 
-async function probe(base, path, signal, key) {
-  const target = new URL(base)
-  target.pathname = target.pathname.replace(/\/+$/, '') + path
-  const headers = { Accept: 'application/json' }
+async function probe(base, path, disconnect, timeout, key) {
+  const headers = { Accept: 'application/json', 'Accept-Encoding': 'identity' }
   if (key) headers.Authorization = `Bearer ${key}`
+  const signal = AbortSignal.any([disconnect, AbortSignal.timeout(timeout)])
   try {
-    const response = await fetch(target, { headers, redirect: 'error', signal })
-    if (response.ok) return { status: response.status, data: await response.json() }
+    const response = await fetch(upstreamUrl(base, path), { headers, redirect: 'error', signal })
+    if (response.ok) return { data: decodeJson(await readBody(response.body, 1024 * 1024, signal)) }
     await response.body?.cancel()
     return { status: response.status }
-  } catch {
-    return { status: signal.aborted ? 504 : 502 }
+  } catch (error) {
+    if (disconnect.aborted) return { disconnected: true }
+    const timedOut = isUpstreamTimeout(signal.reason) || isUpstreamTimeout(error)
+    warnUpstream('gateway', 'setup probe', timedOut ? 'timeout' : 'error')
+    return { timedOut }
   }
 }
 
@@ -46,15 +49,15 @@ export function setupRoutes(app, config, token) {
     return next()
   }
 
-  const limit = bodyLimit({ maxSize: 8192, onError: (c) => failure(c, 'request_too_large', 413) })
+  const limit = requestBodyLimit(8192, failure)
 
   app.post('/ui-api/setup/check', requireSetupToken, limit, async (c) => {
-    const body = await c.req.json().catch(() => null)
+    const body = requestJson(c)
     const url = config.url ?? parseUrl(body?.url)
-    if (!url || /\/v1\/?$/.test(url.pathname)) return failure(c, 'invalid_url', 400)
-    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(5000)])
-    const result = await probe(url, '/health', signal)
-    if (result.status === 504) return failure(c, 'gateway_timeout', 504)
+    if (!url || /\/v1\/*$/.test(url.pathname)) return failure(c, 'invalid_url', 400)
+    const result = await probe(url, '/health', c.req.raw.signal, 5000)
+    if (result.disconnected) return c.body(null, 499)
+    if (result.timedOut || result.status === 504) return failure(c, 'gateway_timeout', 504)
     if (
       result.data?.status !== 'ok' ||
       (result.data.platform && result.data.platform !== 'hermes-agent')
@@ -68,17 +71,18 @@ export function setupRoutes(app, config, token) {
     if (saving) return failure(c, 'setup_in_progress', 409)
     saving = true
     try {
-      const body = await c.req.json().catch(() => null)
+      const body = requestJson(c)
       if (isConfigured(config)) return failure(c, 'already_configured', 409)
       const url = config.url ?? parseUrl(body?.url)
       const key = config.key ?? body?.key
-      if (!url || /\/v1\/?$/.test(url.pathname)) return failure(c, 'invalid_url', 400)
+      if (!url || /\/v1\/*$/.test(url.pathname)) return failure(c, 'invalid_url', 400)
       if (!validateKey(key)) return failure(c, 'invalid_key', 400)
 
-      const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(7000)])
-      const result = await probe(url, '/v1/capabilities', signal, key)
+      const { signal } = c.req.raw
+      const result = await probe(url, '/v1/capabilities', signal, 7000, key)
+      if (signal.aborted) return c.body(null, 499)
       if (result.status === 401 || result.status === 403) return failure(c, 'key_rejected', 401)
-      if (result.status === 504 || signal.aborted) return failure(c, 'gateway_timeout', 504)
+      if (result.timedOut || result.status === 504) return failure(c, 'gateway_timeout', 504)
       if (result.data?.object !== 'hermes.api_server.capabilities')
         return failure(c, 'gateway_incompatible', 502)
       if (result.data.auth?.required !== true) return failure(c, 'gateway_auth_disabled', 422)

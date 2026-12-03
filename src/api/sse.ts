@@ -1,4 +1,4 @@
-import { ApiError, hermesFetch } from './client'
+import { ApiError, hermesFetch } from './client.ts'
 
 export type SseMessage = { id?: string; event: string; data: string }
 
@@ -37,7 +37,7 @@ export async function* readSse(
 
       // Handle CR, LF and CRLF even when the delimiter crosses a chunk boundary.
       const normalized: string = skipLineFeed && value.startsWith('\n') ? value.slice(1) : value
-      skipLineFeed = normalized.length ? normalized.endsWith('\r') : skipLineFeed
+      if (value.length) skipLineFeed = value.endsWith('\r')
       pending += normalized.replace(/\r\n?/g, '\n')
       const lines = pending.split('\n')
       pending = lines.pop() ?? ''

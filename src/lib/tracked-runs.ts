@@ -1,25 +1,124 @@
-const prefix = 'hermes-ui:active-run:'
+import type { ModelSelection } from '../api/models.ts'
+import type { ReasoningMode } from './chat-copy.ts'
 
-export function trackedRun(sessionId: string) {
+const runPrefix = 'hermes-ui:active-run:'
+const openingPrefix = 'hermes-ui:opening-chat:'
+// Leave a margin before Hermes can expire this admission and accept the key again.
+const replayWindow = 23 * 60 * 60 * 1_000
+const opaqueId = /^[a-z0-9-]{1,64}$/
+const fallback = new Map<string, string | undefined>()
+
+export type ConversationSource = 'chat' | 'tasks'
+export type OpeningChat = { id: string; created: boolean }
+export type TurnAnchor = { before?: string | null; openingTurn?: boolean }
+export type PendingAdmission = TurnAnchor & {
+  kind: 'admission'
+  key: string
+  createdAt: number
+  fingerprint?: string
+  replayBlocked?: boolean
+  previewIds?: (string | null)[]
+  model?: ModelSelection
+  mode?: ReasoningMode
+}
+export type TrackedRun = TurnAnchor & { kind: 'run'; runId: string }
+
+function read(key: string, tab = false) {
+  if (fallback.has(key)) return fallback.get(key)
   try {
-    return localStorage.getItem(prefix + sessionId) || undefined
+    return (tab ? sessionStorage : localStorage).getItem(key) || undefined
   } catch {
     return undefined
   }
 }
 
-export function trackRun(sessionId: string, runId: string) {
+function write(key: string, value?: string, tab = false) {
   try {
-    localStorage.setItem(prefix + sessionId, runId)
+    const storage = tab ? sessionStorage : localStorage
+    if (value === undefined) storage.removeItem(key)
+    else storage.setItem(key, value)
+    fallback.delete(key)
   } catch {
-    // The run can still be followed in the current tab.
+    fallback.set(key, value)
   }
 }
 
-export function forgetRun(sessionId: string, runId: string) {
+export function runTracking(sessionId: string): PendingAdmission | TrackedRun | undefined {
+  const raw = read(runPrefix + sessionId)
+  if (!raw) return
+  if (!raw.startsWith('{')) return { kind: 'run', runId: raw } // Previous UI versions.
   try {
-    if (trackedRun(sessionId) === runId) localStorage.removeItem(prefix + sessionId)
+    const entry = JSON.parse(raw) as PendingAdmission | TrackedRun
+    if (entry.before !== undefined && entry.before !== null && typeof entry.before !== 'string')
+      return
+    if (entry.kind === 'run' && typeof entry.runId === 'string' && entry.runId) return entry
+    if (
+      entry.kind === 'admission' &&
+      typeof entry.key === 'string' &&
+      opaqueId.test(entry.key) &&
+      Number.isFinite(entry.createdAt) &&
+      (entry.replayBlocked === undefined || typeof entry.replayBlocked === 'boolean') &&
+      (entry.fingerprint === undefined || /^[a-f0-9]{64}$/.test(entry.fingerprint)) &&
+      (entry.previewIds === undefined ||
+        (Array.isArray(entry.previewIds) &&
+          entry.previewIds.length <= 5 &&
+          entry.previewIds.every(
+            (id) => id === null || (typeof id === 'string' && opaqueId.test(id)),
+          ))) &&
+      (entry.model === undefined ||
+        (entry.model &&
+          typeof entry.model.model === 'string' &&
+          typeof entry.model.provider === 'string')) &&
+      (entry.mode === undefined || ['auto', 'quick', 'reason'].includes(entry.mode))
+    )
+      return entry
   } catch {
-    // Storage may be unavailable in this browser.
+    return undefined
   }
+}
+
+export function rememberAdmission(sessionId: string, admission: PendingAdmission) {
+  write(runPrefix + sessionId, JSON.stringify(admission))
+}
+
+export function trackRun(sessionId: string, runId: string, { before, openingTurn }: TurnAnchor) {
+  const entry: TrackedRun = { kind: 'run', runId, before, openingTurn }
+  write(runPrefix + sessionId, JSON.stringify(entry))
+}
+
+export function forgetRun(sessionId: string, identity: string) {
+  const current = runTracking(sessionId)
+  if (current && (current.kind === 'admission' ? current.key : current.runId) === identity)
+    write(runPrefix + sessionId)
+}
+
+export function openingChat(source: ConversationSource): OpeningChat | undefined {
+  const raw = read(openingPrefix + source, true)
+  if (!raw) return
+  try {
+    const entry = JSON.parse(raw) as OpeningChat
+    if (typeof entry.id === 'string' && entry.id && typeof entry.created === 'boolean') return entry
+  } catch {
+    return undefined
+  }
+}
+
+export function rememberOpeningChat(source: ConversationSource, entry?: OpeningChat) {
+  write(openingPrefix + source, entry && JSON.stringify(entry), true)
+}
+
+export function canReplayAdmission(
+  { createdAt, fingerprint, replayBlocked }: PendingAdmission,
+  now = Date.now(),
+) {
+  return Boolean(
+    fingerprint && !replayBlocked && now >= createdAt && now - createdAt < replayWindow,
+  )
+}
+
+export async function admissionFingerprint(key: string, body: unknown) {
+  if (!crypto.subtle) return
+  const data = new TextEncoder().encode(JSON.stringify([key, body]))
+  const digest = await crypto.subtle.digest('SHA-256', data)
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }

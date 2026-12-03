@@ -189,9 +189,16 @@ export function Composer({
         text: draft.trim(),
         mode: reasoning ? mode : undefined,
         attachments: attachments.map(({ id, name, previewId }) => ({ id, name, previewId })),
+        onAccepted: (sent) => {
+          void saveAttachmentPreviews(
+            attachments.map((attachment, index) => ({
+              ...attachment,
+              previewId: sent[index]?.previewId,
+            })),
+          )
+        },
       }
       if (attachments.length > 0) prompt.input = await attachToPrompt(prompt.text, attachments)
-      await saveAttachmentPreviews(attachments)
       if (!(await onSend(prompt))) return
       setDraft((current) => (current === draft ? '' : current))
       setAttachments([])

@@ -1,8 +1,8 @@
-FROM node:24-alpine AS build
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 
 COPY index.html tsconfig*.json vite.config.ts ./
 COPY server/security-headers.json ./server/
@@ -18,7 +18,7 @@ WORKDIR /app
 LABEL org.opencontainers.image.licenses="MIT"
 ENV NODE_ENV=production HOST=127.0.0.1 PORT=8080 HERMES_UI_ENV_FILE=/config/.env
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && mkdir /config && chown node:node /config
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev && mkdir /config && chown node:node /config
 COPY LICENSE ./
 COPY server/ ./server/
 COPY shared/ ./shared/
@@ -26,4 +26,4 @@ COPY --from=build /app/dist/ ./dist/
 
 USER node
 EXPOSE 8080
-CMD ["npm", "start"]
+CMD ["node", "server/index.mjs"]

@@ -9,10 +9,11 @@ import {
   sessionKeys,
 } from '@/api/sessions'
 import { RenameDeleteActions, type RenameDeleteAction } from '@/components/rename-delete-actions'
-import { useRunState } from '@/hooks/use-hermes-runs'
+import { useRuns, useRunState } from '@/hooks/use-hermes-runs'
 
 export function SessionActions({ id, title }: { id: string; title: string }) {
-  const running = useRunState((turns) => Boolean(turns[id]?.running))
+  const { discardConversation } = useRuns()
+  const locked = useRunState((turns) => Boolean(turns[id]?.running || turns[id]?.checking))
   const [action, setAction] = useState<RenameDeleteAction['type']>()
   const query = useQueryClient()
   const navigate = useNavigate()
@@ -26,6 +27,7 @@ export function SessionActions({ id, title }: { id: string; title: string }) {
       setAction(undefined)
       if (session) void cacheRenamedSession(query, session)
       if (choice.type === 'delete') {
+        discardConversation(id)
         if (matchPath('/c/:id', location.pathname)?.params.id === id)
           void navigate('/', { replace: true })
         query.removeQueries({ queryKey: sessionKeys.detail(id) })
@@ -53,7 +55,7 @@ export function SessionActions({ id, title }: { id: string; title: string }) {
           </p>
         )
       }
-      disabled={running}
+      disabled={locked}
       triggerClassName="chat-history-action size-11 text-muted-foreground focus-visible:-outline-offset-2 md:size-8"
     />
   )

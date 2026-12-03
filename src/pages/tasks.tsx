@@ -3,6 +3,7 @@ import { ArrowUp, CalendarClock, CircleAlert, Clock, Plus, Send, Terminal } from
 import { useActionState, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { controlJob, deleteJob, jobsKey, useJobs, type HermesJob } from '@/api/jobs'
+import { OpeningChatRecovery } from '@/components/chat/opening-chat-recovery'
 import { PageContent } from '@/components/page-content'
 import { RenameDeleteActions, type RenameDeleteAction } from '@/components/rename-delete-actions'
 import { RequestState } from '@/components/request-state'
@@ -11,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { useRuns } from '@/hooks/use-hermes-runs'
 import { jobPlaceholder } from '@/lib/chat-copy'
+import { openingChat, rememberOpeningChat } from '@/lib/tracked-runs'
 import { cn } from '@/lib/utils'
 
 const lastRunLabels: Partial<Record<string, string>> = {
@@ -226,6 +228,8 @@ export function TasksPage() {
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
   const [editor, setEditor] = useState<{ job?: HermesJob; trigger: HTMLButtonElement | null }>()
+  const [opening, setOpening] = useState(() => openingChat('tasks'))
+  const [dismissedError, setDismissedError] = useState<Error | null>(null)
   const taskInput = useRef<HTMLInputElement>(null)
   const hasDraft = Boolean(draft.trim())
   const listedJobs = jobs.data ?? []
@@ -239,13 +243,16 @@ export function TasksPage() {
     if (typeof text !== 'string' || !text.trim()) return null
     try {
       // The run controller updates chat history on creation and the task list when the run ends.
-      const id = await openConversation({ text, attachments: [] })
+      const id = await openConversation({ text, attachments: [] }, undefined, 'tasks')
+      setOpening(undefined)
       void navigate('/c/' + encodeURIComponent(id))
       return null
     } catch (error) {
+      setOpening(openingChat('tasks'))
       return error instanceof Error ? error : new Error('Could not create the chat.')
     }
   }, null)
+  const error = askError === dismissedError ? null : askError
 
   return (
     <PageContent
@@ -289,7 +296,18 @@ export function TasksPage() {
           Ask Hermes
         </Button>
       </form>
-      <RequestState error={asking ? null : askError} />
+      <RequestState error={asking ? null : error} />
+      {!asking && (
+        <OpeningChatRecovery
+          opening={opening}
+          failed={Boolean(error)}
+          onReset={() => {
+            rememberOpeningChat('tasks')
+            setOpening(undefined)
+            setDismissedError(askError)
+          }}
+        />
+      )}
       <RequestState loading={jobs.isLoading} error={jobs.error} retry={() => void jobs.refetch()} />
       {needsAttention > 0 && (
         <div

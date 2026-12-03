@@ -5,6 +5,7 @@ import {
   denyTool,
   describeToolError,
   settleTools,
+  storedToolStatus,
   updateTools,
 } from '../src/lib/tool-activity.ts'
 
@@ -82,6 +83,20 @@ test('distinguishes a blocked result, a tool failure, and a run ending without a
     ['denied', 'interrupted'],
   )
   assert.equal(settleTools(pending, 'completed')[1].status, 'unconfirmed')
+})
+
+test('uses the same outcome for live and saved results without an explicit event status', () => {
+  for (const [preview, expected] of [
+    ['{"success":false}', 'failed'],
+    ['{"exit_code":2}', 'failed'],
+    ['{"status":"cancelled"}', 'interrupted'],
+    ['BLOCKED: action denied', 'denied'],
+    ['{"success":true,"exit_code":0}', 'completed'],
+  ]) {
+    const [tool] = updateTools([], { ...terminal, event: 'tool.completed', preview })
+    assert.equal(tool.status, expected)
+    assert.equal(storedToolStatus(preview), expected)
+  }
 })
 
 test('extracts real stack frames from previews and leaves message-only errors without frames', () => {

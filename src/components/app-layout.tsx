@@ -53,6 +53,7 @@ const groups = [
   { id: 'today', label: 'Today' },
   { id: 'recent', label: 'Last 7 days' },
 ]
+const searchResultsPerPage = 50
 
 function subscribeToTheme(change: () => void) {
   const media = window.matchMedia(systemTheme)
@@ -452,17 +453,22 @@ function SidebarContent({
 
 function ChatSearch({ onSelect }: { onSelect: () => void }) {
   const [query, setQuery] = useState('')
+  const [resultLimit, setResultLimit] = useState(searchResultsPerPage)
   const { head, older, hasMore } = useSessionHistory()
   const needle = query.trim().toLocaleLowerCase()
   const label = 'Search by title or preview'
   const index = useMemo(
     () =>
       collectSessions(head.data ? [head.data, ...(older.data?.pages ?? [])] : []).rows.map(
-        (session) => ({
-          id: session.id,
-          title: sessionTitle(session),
-          preview: session.preview,
-        }),
+        (session) => {
+          const title = sessionTitle(session)
+          return {
+            id: session.id,
+            title,
+            searchTitle: title.toLocaleLowerCase(),
+            searchPreview: session.preview?.toLocaleLowerCase() ?? '',
+          }
+        },
       ),
     [head.data, older.data],
   )
@@ -470,55 +476,39 @@ function ChatSearch({ onSelect }: { onSelect: () => void }) {
     () =>
       needle
         ? index.filter(
-            ({ title, preview }) =>
-              title.toLocaleLowerCase().includes(needle) ||
-              (preview ?? '').toLocaleLowerCase().includes(needle),
+            ({ searchTitle, searchPreview }) =>
+              searchTitle.includes(needle) || searchPreview.includes(needle),
           )
         : index,
     [index, needle],
   )
   const { error, fetchNextPage, isFetching } = older
-  const searching = Boolean(needle) && hasMore && !error
-  const loading = head.isLoading || (!searching && isFetching)
+  const loading = head.isLoading || isFetching
   const requestError = head.error ?? error
-  const empty = !results.length && !hasMore
-  const canLoadMore = hasMore && !searching && !isFetching && !error
-
-  useEffect(() => {
-    if (!searching) return
-    let stopped = false
-
-    async function searchOlderPages() {
-      while (!stopped) {
-        // Join a request already running in the sidebar without canceling it.
-        const page = await fetchNextPage({ cancelRefetch: false })
-        if (page.isError || (page.data && !page.hasNextPage)) return
-      }
-    }
-
-    void searchOlderPages()
-    return () => {
-      // Leave the shared request alone; stop scheduling new pages for this search.
-      stopped = true
-    }
-  }, [fetchNextPage, searching])
+  const loadOlder = () => void fetchNextPage({ cancelRefetch: false })
+  const empty = hasMore ? 'No matches in the chats loaded so far.' : 'No chats found.'
 
   return (
     <>
       <DialogTitle>Search chats</DialogTitle>
-      <DialogDescription className="sr-only">{label}.</DialogDescription>
+      <DialogDescription>
+        Search loaded chats by title or preview. Load older chats for more results.
+      </DialogDescription>
       <label className="flex h-10 items-center gap-2 rounded-xl border px-3">
         <Search size={17} className="text-muted-foreground" />
         <span className="sr-only">{label}</span>
         <input
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setResultLimit(searchResultsPerPage)
+          }}
           placeholder={label}
           className="w-full bg-transparent outline-none focus-visible:outline-none"
         />
       </label>
       <ul className="max-h-[45dvh] overflow-y-auto">
-        {results.map(({ id, title }) => (
+        {results.slice(0, resultLimit).map(({ id, title }) => (
           <li key={id}>
             <Link to={'/c/' + encodeURIComponent(id)} onClick={onSelect} className={navClasses}>
               <span className="truncate">{title}</span>
@@ -529,22 +519,20 @@ function ChatSearch({ onSelect }: { onSelect: () => void }) {
           <RequestState
             loading={loading}
             error={requestError}
-            retry={() =>
-              head.error ? void head.refetch() : void fetchNextPage({ cancelRefetch: false })
-            }
-            empty={empty ? 'No chats found.' : undefined}
+            retry={head.error ? () => void head.refetch() : loadOlder}
+            empty={results.length === 0 ? empty : undefined}
           />
-          {searching && (
-            <p role="status" className="px-2.5 py-2 text-sm text-muted-foreground">
-              Searching older chats…
-            </p>
-          )}
-          {canLoadMore && (
+          {results.length > resultLimit && (
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => void fetchNextPage({ cancelRefetch: false })}
+              onClick={() => setResultLimit((limit) => limit + searchResultsPerPage)}
             >
+              Show more results
+            </Button>
+          )}
+          {hasMore && !loading && !requestError && (
+            <Button variant="ghost" size="sm" onClick={loadOlder}>
               Load older chats
             </Button>
           )}

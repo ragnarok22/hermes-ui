@@ -1,15 +1,19 @@
 import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
+import { compress } from 'hono/compress'
 import { isConversationPath, renderPageMetadata } from '../shared/page-metadata.ts'
 import { configure, loopback } from './config.mjs'
+import { requestBodyLimit, requestJson } from './http-body.mjs'
 import { isAllowedConnection, secureResponse } from './request-security.mjs'
 import { isConfigured, setupRoutes } from './setup.mjs'
 import { updateRoutes } from './updates.mjs'
+import { createRelay, upstreamUrl } from './upstream.mjs'
 
 const requestHeaders = [
   'Accept',
@@ -30,53 +34,17 @@ function hasAllowedOrigin(request, publicOrigin) {
   return loopback.has(url.hostname) && (!origin || origin === url.origin)
 }
 
-function upstreamUrl(base, path, search) {
-  const target = new URL(base)
-  target.pathname = target.pathname.replace(/\/$/, '') + path
-  target.search = search
-  return target
-}
-
-async function relay(c, target, headers, body, onlyStatus = false) {
-  const request = c.req.raw
-  headers.set('Accept-Encoding', 'identity')
-  try {
-    const response = await fetch(target, {
-      method: request.method,
-      headers,
-      body,
-      duplex: 'half',
-      signal: request.signal,
-      redirect: 'manual',
-    })
-    if (response.status >= 300 && response.status < 400) {
-      await response.body?.cancel()
-      return c.json({ error: 'Hermes returned an unexpected redirect.' }, 502)
-    }
-    if (onlyStatus && response.ok) {
-      const { running, exit_code } = await response.json()
-      return c.json({ running, exit_code }, 200, { 'Cache-Control': 'no-store' })
-    }
-    const outgoing = new Headers({ 'Cache-Control': 'private, no-store' })
-    for (const name of [
-      'Content-Type',
-      'Retry-After',
-      'Idempotency-Replayed',
-      'X-Hermes-Session-Key',
-      'X-Hermes-Session-Id',
-    ]) {
-      const value = response.headers.get(name)
-      if (value) outgoing.set(name, value)
-    }
-    if (outgoing.get('Content-Type')?.startsWith('text/event-stream'))
-      outgoing.set('X-Accel-Buffering', 'no')
-    return new Response(response.body, { status: response.status, headers: outgoing })
-  } catch {
-    return c.json({ error: 'Hermes is unreachable.' }, 502)
+function proxyBodyError(c, code, status) {
+  const messages = {
+    request_too_large: 'The request body is too large.',
+    request_timeout: 'The request body timed out.',
+    invalid_request: 'The request body could not be read.',
   }
+  return c.json({ error: messages[code] }, status, { 'Cache-Control': 'no-store' })
 }
 
-function dashboardRoutes(app, config) {
+function dashboardRoutes(app, config, relay) {
+  const limitDashboardBody = requestBodyLimit(1024 * 1024, proxyBodyError)
   const send = (c, path, { search = '', payload, onlyStatus = false, memory = false } = {}) => {
     const dashboard = config.dashboard
     if (!dashboard || (memory && !dashboard.memoryToken)) {
@@ -91,13 +59,10 @@ function dashboardRoutes(app, config) {
     })
     if (memory) headers.set('X-Hermes-Memory-Token', dashboard.memoryToken)
     if (payload) headers.set('Content-Type', 'application/json')
-    return relay(
-      c,
-      upstreamUrl(dashboard.url, path, search),
-      headers,
-      JSON.stringify(payload),
+    return relay(c, upstreamUrl(dashboard.url, path, search), headers, JSON.stringify(payload), {
+      service: 'dashboard',
       onlyStatus,
-    )
+    })
   }
 
   app.get('/hermes/dashboard/memory', (c) =>
@@ -109,8 +74,8 @@ function dashboardRoutes(app, config) {
       search: new URLSearchParams({ q: c.req.query('q') ?? '' }).toString(),
     }),
   )
-  app.put('/hermes/dashboard/api/skills/toggle', async (c) => {
-    const payload = await c.req.json().catch(() => null)
+  app.put('/hermes/dashboard/api/skills/toggle', limitDashboardBody, (c) => {
+    const payload = requestJson(c)
     if (
       typeof payload?.name !== 'string' ||
       !payload.name.trim() ||
@@ -122,8 +87,8 @@ function dashboardRoutes(app, config) {
       payload: { name: payload.name, enabled: payload.enabled },
     })
   })
-  app.post('/hermes/dashboard/api/skills/hub/install', async (c) => {
-    const payload = await c.req.json().catch(() => null)
+  app.post('/hermes/dashboard/api/skills/hub/install', limitDashboardBody, (c) => {
+    const payload = requestJson(c)
     if (typeof payload?.identifier !== 'string' || !payload.identifier.trim()) {
       return c.json({ error: 'A skill identifier is required.' }, 400)
     }
@@ -144,14 +109,16 @@ function dashboardRoutes(app, config) {
   ])
   // Multiplexed gateway URLs select a profile explicitly. Otherwise the Dashboard
   // is expected to be running on the same profile as the gateway.
-  const profile = config.url?.pathname.match(/\/p\/([a-z0-9_-]+)\/?$/)?.[1]
-  const cronSearch = profile ? new URLSearchParams({ profile }).toString() : ''
+  const cronSearch = () => {
+    const profile = config.url?.pathname.match(/\/p\/([a-z0-9_-]+)\/*$/)?.[1]
+    return profile ? new URLSearchParams({ profile }).toString() : ''
+  }
   app.get('/hermes/dashboard/api/cron/delivery-targets', (c) =>
-    send(c, '/api/cron/delivery-targets', { search: cronSearch }),
+    send(c, '/api/cron/delivery-targets', { search: cronSearch() }),
   )
-  const writeCronJob = async (c, id) => {
+  const writeCronJob = (c, id) => {
     if (id !== undefined && !/^[a-f0-9]{12}$/.test(id)) return c.notFound()
-    const fields = await c.req.json().catch(() => null)
+    const fields = requestJson(c)
     if (
       !fields ||
       typeof fields !== 'object' ||
@@ -167,12 +134,14 @@ function dashboardRoutes(app, config) {
         ? { ...fields, base_url: null }
         : fields
     return send(c, id ? `${cronPath}/${id}` : cronPath, {
-      search: cronSearch,
+      search: cronSearch(),
       payload: id ? { updates } : fields,
     })
   }
-  app.post('/hermes/dashboard/api/cron/jobs', (c) => writeCronJob(c))
-  app.put('/hermes/dashboard/api/cron/jobs/:id', (c) => writeCronJob(c, c.req.param('id')))
+  app.post('/hermes/dashboard/api/cron/jobs', limitDashboardBody, (c) => writeCronJob(c))
+  app.put('/hermes/dashboard/api/cron/jobs/:id', limitDashboardBody, (c) =>
+    writeCronJob(c, c.req.param('id')),
+  )
   app.get('/hermes/dashboard/api/actions/:name/status', (c) => {
     const name = c.req.param('name')
     if (!/^skills-install-[a-z0-9-]{1,48}-[a-f0-9]{8}$/.test(name)) return c.notFound()
@@ -182,8 +151,19 @@ function dashboardRoutes(app, config) {
   app.all('/hermes/dashboard/*', (c) => c.notFound())
 }
 
-export function createApp(config, setupToken) {
+export function createApp(
+  config,
+  setupToken,
+  { proxy, staticRoot = new URL('../dist/', import.meta.url) } = {},
+) {
   const app = new Hono()
+  const relay = createRelay(proxy)
+  app.onError((_error, c) => {
+    console.error('Hermes UI could not handle a request.')
+    return c.json({ error: 'Hermes UI could not handle the request.' }, 500, {
+      'Cache-Control': 'no-store',
+    })
+  })
   app.use('*', secureResponse)
   app.use('*', (c, next) => {
     if (!isAllowedConnection(c, config.trustedProxyIps))
@@ -196,6 +176,7 @@ export function createApp(config, setupToken) {
     return next()
   }
   app.use('/ui-api/*', sameOrigin)
+  app.get('/ui-api/health', (c) => c.json({ status: 'ok' }, 200, { 'Cache-Control': 'no-store' }))
   setupRoutes(app, config, setupToken)
   updateRoutes(app)
   app.all('/ui-api/*', (c) => c.notFound())
@@ -205,8 +186,9 @@ export function createApp(config, setupToken) {
     if (!isConfigured(config)) return c.json({ error: 'Hermes is not configured.' }, 503)
     return next()
   })
-  dashboardRoutes(app, config)
-  app.all('/hermes/*', (c) => {
+  dashboardRoutes(app, config, relay)
+  // Allow the UI's 5 MiB of images after base64 encoding, plus text and JSON.
+  app.all('/hermes/*', requestBodyLimit(10 * 1024 * 1024, proxyBodyError), (c) => {
     const request = c.req.raw
     const url = new URL(request.url)
     const headers = new Headers({ Authorization: `Bearer ${config.key}` })
@@ -218,15 +200,16 @@ export function createApp(config, setupToken) {
       c,
       upstreamUrl(config.url, url.pathname.slice('/hermes'.length), url.search),
       headers,
-      request.body,
+      c.get('requestBody') ?? undefined,
     )
   })
 
-  const root = fileURLToPath(new URL('../dist/', import.meta.url))
-  const indexFile = new URL('../dist/index.html', import.meta.url)
+  const root = fileURLToPath(staticRoot)
+  const indexFile = new URL('index.html', staticRoot)
   const fallback = serveStatic({ root, path: 'index.html' })
   app.get(
     '*',
+    compress(),
     async (c, next) => {
       const path = c.req.path
       if (path !== '/' && path !== '/index.html' && !isConversationPath(path)) {
@@ -267,27 +250,60 @@ async function start() {
     ? undefined
     : Buffer.from(randomBytes(32).toString('base64url'))
   let frontendUrl = config.publicOrigin
+  let frontend
   if (process.argv.includes('--dev')) {
     const { createServer } = await import('vite')
-    const frontend = await createServer()
+    frontend = await createServer()
     await frontend.listen()
     frontend.printUrls()
     frontendUrl = frontend.resolvedUrls?.local[0]
   }
-  serve(
-    { fetch: createApp(config, setupToken).fetch, hostname: config.host, port: config.port },
-    ({ address, port }) => {
-      console.log(`Hermes UI server listening on http://${address}:${port}`)
-      if (setupToken) {
-        const setupUrl = new URL(
-          '/setup',
-          frontendUrl ?? `http://${address === '::1' ? '[::1]' : '127.0.0.1'}:${port}`,
-        )
-        setupUrl.hash = new URLSearchParams({ token: setupToken.toString() }).toString()
-        console.log(`Open the private first-run setup link: ${setupUrl.href}`)
-      }
+  const server = serve({
+    fetch: createApp(config, setupToken).fetch,
+    hostname: config.host,
+    port: config.port,
+    serverOptions: {
+      headersTimeout: 15_000,
+      requestTimeout: 45_000,
+      connectionsCheckingInterval: 1_000,
     },
-  )
+  })
+  try {
+    await once(server, 'listening')
+  } catch {
+    await frontend?.close()
+    throw new Error('Hermes UI could not listen on the configured HOST and PORT.')
+  }
+  const { address, port } = server.address()
+  console.log(`Hermes UI server listening on http://${address}:${port}`)
+  if (setupToken) {
+    const setupUrl = new URL(
+      '/setup',
+      frontendUrl ?? `http://${address === '::1' ? '[::1]' : '127.0.0.1'}:${port}`,
+    )
+    setupUrl.hash = new URLSearchParams({ token: setupToken.toString() }).toString()
+    console.log(`Open the private first-run setup link: ${setupUrl.href}`)
+  }
+
+  let stopping = false
+  const shutdown = () => {
+    if (stopping) return
+    stopping = true
+    console.log('Hermes UI is shutting down.')
+    const force = setTimeout(() => {
+      server.closeAllConnections()
+      frontend?.httpServer?.closeAllConnections()
+    }, 10_000).unref()
+    const closed = new Promise((resolve) => server.close(resolve))
+    void Promise.all([closed, frontend?.close()])
+      .then(() => clearTimeout(force))
+      .catch(() => {
+        console.error('Hermes UI could not finish shutting down cleanly.')
+        process.exitCode = 1
+      })
+  }
+  process.on('SIGTERM', shutdown)
+  process.on('SIGINT', shutdown)
 }
 
 if (

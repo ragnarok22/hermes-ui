@@ -7,6 +7,7 @@ import { TopBar } from '@/components/app-layout'
 import { Composer } from '@/components/chat/composer'
 import { ChatMessage, RunControlCard } from '@/components/chat/message'
 import { ModelPicker } from '@/components/chat/model-picker'
+import { OpeningChatRecovery } from '@/components/chat/opening-chat-recovery'
 import { RunReviewNotice } from '@/components/chat/run-review-notice'
 import { CopyControl } from '@/components/copy-control'
 import { EmptyPage } from '@/components/page-content'
@@ -19,12 +20,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { useRuns, useRunState, type LiveTurn } from '@/hooks/use-hermes-runs'
+import { savedTurnMessages, useRuns, useRunState, type LiveTurn } from '@/hooks/use-hermes-runs'
 import type { RunPrompt } from '@/lib/chat-attachments'
 import { chatPreview, newChatGreetings, suggestions } from '@/lib/chat-copy'
 import { mergeChatActivity } from '@/lib/chat-history'
-import type { AssistantMessage, Message, UserMessage } from '@/lib/chat-types'
+import type { AssistantMessage, ChatActivity, Message, UserMessage } from '@/lib/chat-types'
 import { isMeteredModel } from '@/lib/model-billing'
+import { openingChat, rememberOpeningChat, runTracking } from '@/lib/tracked-runs'
 import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
 import { conversationPageTitle, homePageTitle } from '../../shared/page-metadata.ts'
 
@@ -57,8 +59,8 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
   const [draft, setDraft] = useState(initialDraft)
   const [error, setError] = useState<Error>()
   const [creating, setCreating] = useState(false)
+  const [opening, setOpening] = useState(() => openingChat('chat'))
   const runs = useRuns()
-  const pendingSession = useRef<string | undefined>(undefined)
   const selection = useSelectedModel()
   const selectModel = useModelSelection((state) => state.select)
   const navigate = useNavigate()
@@ -71,18 +73,6 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
       // The last greeting is still available in memory until the page reloads.
     }
   }, [greeting])
-
-  async function openChat(prompt: RunPrompt) {
-    if (!prompt.attachments.length && !pendingSession.current)
-      return runs.openConversation(prompt, selection)
-    // Keep the original files and session available if the first submission is rejected.
-    const id = pendingSession.current ?? (await runs.createConversation())
-    pendingSession.current = id
-    if (!(await runs.send(id, prompt, selection))) {
-      throw new Error(runs.turnStore.getState()[id]?.error ?? 'Could not send the message.')
-    }
-    return id
-  }
 
   return (
     <>
@@ -103,11 +93,15 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
               setCreating(true)
               setError(undefined)
               try {
-                const id = await openChat(prompt)
-                if (selection) selectModel(selection, id)
+                const existing = openingChat('chat')
+                const tracked = existing && runTracking(existing.id)
+                const sentModel = tracked?.kind === 'admission' ? tracked.model : selection
+                const id = await runs.openConversation(prompt, selection)
+                if (sentModel) selectModel(sentModel, id)
                 void navigate('/c/' + encodeURIComponent(id))
                 return true
               } catch (cause) {
+                setOpening(openingChat('chat'))
                 setError(cause instanceof Error ? cause : new Error('Could not create the chat.'))
                 return false
               } finally {
@@ -117,6 +111,17 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
           />
           {creating && <RequestState loading />}
           {error && <RequestState error={error} />}
+          {!creating && (
+            <OpeningChatRecovery
+              opening={opening}
+              failed={Boolean(error)}
+              onReset={() => {
+                rememberOpeningChat('chat')
+                setOpening(undefined)
+                setError(undefined)
+              }}
+            />
+          )}
           <div className="flex flex-wrap justify-center gap-2">
             {suggestions.map((suggestion) => (
               <Button
@@ -188,10 +193,6 @@ function ShareChatDetails({ id, messages }: { id: string; messages: Message[] })
   )
 }
 
-function userMessageKey({ text, attachments }: Pick<UserMessage, 'text' | 'attachments'>) {
-  return JSON.stringify([text, attachments.map(({ name }) => name)])
-}
-
 const MessageHistory = memo(function MessageHistory({
   messages,
   messageWithActivity,
@@ -207,76 +208,62 @@ const MessageHistory = memo(function MessageHistory({
   ))
 })
 
-function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
-  const before = turn?.before
-  const saved = useMemo(() => {
-    if (!before) return
-    // An identical message from an earlier turn must not replace the pending message.
-    const prompts = new Set<string>()
-    const answers = new Map<string, AssistantMessage>()
-    let last: Message | undefined
-    for (const message of messages) {
-      if (before.has(message.id)) continue
-      last = message
-      if (message.role === 'user') prompts.add(userMessageKey(message))
-      else if (message.text) answers.set(message.text, message)
-    }
-    return { prompts, answers, last }
-  }, [messages, before])
+function visibleTurnActivity(
+  stored: ChatActivity | undefined,
+  live: ChatActivity | undefined,
+  controls: LiveTurn['controls'] | undefined,
+) {
+  const merged = mergeChatActivity(stored, live)
+  if (!merged) return
+  const awaitingApproval = new Set(
+    controls?.flatMap((control) =>
+      control.kind === 'approval' && control.toolId ? [control.toolId] : [],
+    ),
+  )
+  const tools = awaitingApproval.size
+    ? merged.tools.filter(({ id }) => !awaitingApproval.has(id))
+    : merged.tools
+  if (tools.length || merged.thoughts?.length || merged.updates?.length)
+    return tools === merged.tools ? merged : { ...merged, tools }
+}
 
-  const key = turn?.key
-  const prompt = turn?.text
-  const attachments = turn?.attachments
-  const pendingUser = useMemo<UserMessage | undefined>(() => {
-    if (!key || (!prompt && !attachments?.length)) return
-    const message: UserMessage = {
-      id: key + '-user',
-      role: 'user',
-      text: prompt ?? '',
-      attachments: attachments ?? [],
-    }
-    if (!saved?.prompts.has(userMessageKey(message))) return message
-  }, [key, prompt, attachments, saved])
-  const output = turn?.output
-  const answer = output ? saved?.answers.get(output) : undefined
-  const last = saved?.last
-  const savedAssistant = answer ?? (last?.role === 'assistant' && !last.text ? last : undefined)
+function useTurnActivity(turn: LiveTurn | undefined, stored: ChatActivity | undefined) {
   const tools = turn?.tools
   const thoughts = turn?.thoughts
   const controls = turn?.controls
   const running = Boolean(turn?.running && !turn.disconnected && !turn.checking)
   const seconds = running || turn?.elapsed === undefined ? undefined : Math.round(turn.elapsed)
-  const activity = useMemo(() => {
+  return useMemo(() => {
     const live =
       tools && (tools.length || thoughts?.length)
         ? { tools, thoughts, seconds, running }
         : undefined
-    const merged = mergeChatActivity(savedAssistant?.activity, live)
-    if (!merged) return
-    const awaitingApproval = new Set(
-      controls?.flatMap((control) =>
-        control.kind === 'approval' && control.toolId ? [control.toolId] : [],
-      ),
-    )
-    const actions = awaitingApproval.size
-      ? merged.tools.filter(({ id }) => !awaitingApproval.has(id))
-      : merged.tools
-    if (actions.length || merged.thoughts?.length || merged.updates?.length)
-      return actions === merged.tools ? merged : { ...merged, tools: actions }
-  }, [tools, thoughts, controls, seconds, running, savedAssistant?.activity])
+    return visibleTurnActivity(stored, live, controls)
+  }, [tools, thoughts, controls, seconds, running, stored])
+}
+
+function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
+  const saved = turn ? savedTurnMessages(messages, turn) : undefined
+  const key = turn?.key
+  const prompt = turn?.text
+  const attachments = turn?.attachments
+  const savedUser = saved?.user
+  const pendingUser = useMemo<UserMessage | undefined>(() => {
+    if (key && !savedUser && (prompt || attachments?.length))
+      return { id: key + '-user', role: 'user', text: prompt ?? '', attachments: attachments ?? [] }
+  }, [key, savedUser, prompt, attachments])
+  const savedAssistant = saved?.assistant
+  const activity = useTurnActivity(turn, savedAssistant?.activity)
   const messageWithActivity = useMemo(
-    () =>
-      savedAssistant
-        ? { ...savedAssistant, text: output || savedAssistant.text, activity }
-        : undefined,
-    [savedAssistant, output, activity],
+    () => (savedAssistant ? { ...savedAssistant, activity } : undefined),
+    [savedAssistant, activity],
   )
   const pendingAssistant: AssistantMessage | undefined =
     turn && !savedAssistant && (turn.output || activity)
       ? {
           id: turn.key + '-assistant',
           role: 'assistant',
-          text: turn.output,
+          text: turn.outputTruncated ? `${turn.output}\n\n…` : turn.output,
           activity,
         }
       : undefined
@@ -372,13 +359,7 @@ function ChatThread({
           {turn?.error && (
             <RequestState
               error={new Error(turn.error)}
-              retry={
-                turn.disconnected
-                  ? () => runs.reconnect(session.id)
-                  : turn.admissionUncertain
-                    ? () => runs.retryAdmission(session.id)
-                    : undefined
-              }
+              retry={turn.disconnected ? () => runs.reconnect(session.id) : undefined}
             />
           )}
           <p

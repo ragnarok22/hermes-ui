@@ -34,38 +34,41 @@ function isInterrupted(status: unknown) {
   return status === 'interrupted' || status === 'cancelled'
 }
 
-function outcome(event: Record<string, unknown>, output: string | undefined): ToolCall['status'] {
-  const status = String(event.status ?? '')
+function reportedStatus(value: unknown) {
+  const status = typeof value === 'string' ? value : ''
   if (deniedStatuses.has(status)) return 'denied'
   if (isInterrupted(status)) return 'interrupted'
-  const failed =
-    event.event === 'tool.failed' ||
-    event.error === true ||
-    failedStatuses.has(status) ||
-    firstText(event.error)
-  if (!failed) return 'completed'
-
-  const result = resultFields(output)
-  const error = firstText(result?.error, event.error, output)
-  return deniedStatuses.has(String(result?.status)) || /^BLOCKED:/i.test(error?.trimStart() ?? '')
-    ? 'denied'
-    : 'failed'
+  if (failedStatuses.has(status)) return 'failed'
 }
 
-export function storedToolStatus(output: string): ToolCall['status'] {
+function resultStatus(output?: string, eventError?: unknown): ToolCall['status'] {
   const result = resultFields(output)
-  const status = String(result?.status ?? '')
-  const error = firstText(result?.error, output)
-  if (deniedStatuses.has(status) || /^BLOCKED:/i.test(error?.trimStart() ?? '')) return 'denied'
-  if (isInterrupted(status)) return 'interrupted'
+  const status = reportedStatus(result?.status)
+  const error = firstText(result?.error, eventError, output)
+  if (status === 'denied' || /^BLOCKED:/i.test(error?.trimStart() ?? '')) return 'denied'
+  if (status === 'interrupted') return status
   if (
-    failedStatuses.has(status) ||
-    firstText(result?.error) ||
+    status === 'failed' ||
+    firstText(result?.error, eventError) ||
+    eventError === true ||
     result?.success === false ||
     (typeof result?.exit_code === 'number' && result.exit_code !== 0)
   )
     return 'failed'
   return 'completed'
+}
+
+function outcome(event: Record<string, unknown>, output?: string): ToolCall['status'] {
+  const reported = reportedStatus(event.status)
+  if (reported === 'denied' || reported === 'interrupted') return reported
+
+  const status = resultStatus(output, event.error)
+  if (status === 'denied') return status
+  return reported === 'failed' || event.event === 'tool.failed' ? 'failed' : status
+}
+
+export function storedToolStatus(output: string): ToolCall['status'] {
+  return resultStatus(output)
 }
 
 export function toolInputTitle(input: string | undefined) {

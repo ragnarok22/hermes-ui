@@ -9,6 +9,8 @@ import packageInfo from './package.json' with { type: 'json' }
 import securityHeaders from './server/security-headers.json' with { type: 'json' }
 import { renderPageMetadata } from './shared/page-metadata.ts'
 
+const offlineShell = 'index.html?offline-shell'
+
 export default defineConfig(({ mode }) => {
   let base = '/'
   const shellAssets = new Set<string>()
@@ -73,6 +75,7 @@ export default defineConfig(({ mode }) => {
         },
       },
       VitePWA({
+        injectRegister: false,
         includeAssets: ['favicon.ico', 'icons/favicon-32.png', 'icons/apple-touch-icon.png'],
         manifest: {
           id: './',
@@ -95,17 +98,35 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           clientsClaim: true,
+          skipWaiting: false,
           globPatterns: ['**/*.{html,js,css,woff2,webp}'],
           manifestTransforms: [
             (entries) => ({
-              manifest: entries.filter(
-                ({ url }) => !url.startsWith('assets/') || shellAssets.has(url),
-              ),
+              // Keep the offline copy separate so earlier installations cannot mask live HTML.
+              manifest: entries
+                .filter(({ url }) => !url.startsWith('assets/') || shellAssets.has(url))
+                .map((entry) =>
+                  entry.url === 'index.html' ? { ...entry, url: offlineShell } : entry,
+                ),
               warnings: [],
             }),
           ],
-          navigateFallbackDenylist: [/^\/(?:hermes|ui-api)(?:[/?]|$)/],
+          navigateFallback: null,
           runtimeCaching: [
+            {
+              urlPattern: ({ request, sameOrigin, url }) => {
+                if (!sameOrigin || request.mode !== 'navigate') return false
+                const scope = new URL(
+                  (self as unknown as ServiceWorkerGlobalScope).registration.scope,
+                ).pathname
+                return (
+                  url.pathname.startsWith(scope) &&
+                  !/^(?:hermes|ui-api|assets)(?:\/|$)/.test(url.pathname.slice(scope.length))
+                )
+              },
+              handler: 'NetworkOnly',
+              options: { precacheFallback: { fallbackURL: offlineShell } },
+            },
             {
               urlPattern: ({ sameOrigin, url }) =>
                 sameOrigin &&

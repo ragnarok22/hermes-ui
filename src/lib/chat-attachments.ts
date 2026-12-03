@@ -7,7 +7,11 @@ type ImagePart = { type: 'image_url'; image_url: { url: string } }
 export type RunInput = string | [{ role: 'user'; content: (TextPart | ImagePart)[] }]
 type PromptContent = Pick<UserMessage, 'text' | 'attachments'>
 
-export type RunPrompt = PromptContent & { mode?: ReasoningMode; input?: RunInput }
+export type RunPrompt = PromptContent & {
+  mode?: ReasoningMode
+  input?: RunInput
+  onAccepted?: (attachments: Attachment[]) => void
+}
 export type DraftAttachment = Attachment & { file: File }
 
 const imageTypes: Record<string, string> = {
