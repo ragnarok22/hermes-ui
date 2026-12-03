@@ -42,6 +42,9 @@ test('updates the conversation and sidebar with a title that arrives after the f
   await setImmediate()
   assert.equal(query.getQueryData(sessionKeys.detail(session.id)).title, session.preview)
   title = 'Versiones de Node.js y Python'
+  // A detail refetch can see the new title while the sidebar still has the previous one.
+  query.setQueryData(sessionKeys.detail(session.id), { ...session, title })
+  assert.equal(query.getQueryData(sessionKeys.list).data[0].title, session.preview)
   for (const wait of [2_000, 5_000, 15_000]) {
     t.mock.timers.tick(wait)
     await setImmediate()
