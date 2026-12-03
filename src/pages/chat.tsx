@@ -1,7 +1,6 @@
 import { Share } from 'lucide-react'
 import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useHref, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { useMocks } from '@/api/client'
 import { useModels } from '@/api/models'
 import { useMessages, useSession } from '@/api/sessions'
 import { TopBar } from '@/components/app-layout'
@@ -23,9 +22,8 @@ import {
 import { useRuns, useRunState, type LiveTurn } from '@/hooks/use-hermes-runs'
 import type { RunPrompt } from '@/lib/chat-attachments'
 import { suggestions } from '@/lib/chat-copy'
+import type { AssistantMessage, Message, UserMessage } from '@/lib/chat-types'
 import { isMeteredModel } from '@/lib/model-billing'
-import type { Message, Session } from '@/mockup-data'
-import { useDemo } from '@/stores/demo-store'
 import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
 import { conversationPageTitle, homePageTitle } from '../../shared/page-metadata.ts'
 
@@ -43,8 +41,6 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
   const [draft, setDraft] = useState(initialDraft)
   const [error, setError] = useState<Error>()
   const [creating, setCreating] = useState(false)
-  const model = useDemo((state) => state.defaultModel)
-  const send = useDemo((state) => state.send)
   const runs = useRuns()
   const pendingSession = useRef<string | undefined>(undefined)
   const selection = useSelectedModel()
@@ -52,7 +48,6 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
   const navigate = useNavigate()
 
   async function openChat(prompt: RunPrompt) {
-    if (useMocks) return send(prompt)
     if (!prompt.attachments.length && !pendingSession.current)
       return runs.openConversation(prompt, selection)
     // Keep the original files and session available if the first submission is rejected.
@@ -67,7 +62,7 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
   return (
     <>
       <TopBar>
-        <ModelPicker value={model} />
+        <ModelPicker />
       </TopBar>
       <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5">
         <div className="mx-auto flex min-h-full max-w-[760px] flex-col justify-center gap-7 pb-[max(40px,env(safe-area-inset-bottom))] pt-5 sm:pb-20">
@@ -84,8 +79,7 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
               setError(undefined)
               try {
                 const id = await openChat(prompt)
-                if (!id) return false
-                if (selection && !useMocks) selectModel(selection, id)
+                if (selection) selectModel(selection, id)
                 void navigate('/c/' + encodeURIComponent(id))
                 return true
               } catch (cause) {
@@ -142,9 +136,7 @@ function ShareChatDetails({ id, messages }: { id: string; messages: Message[] })
         ? ['You', message.text, ...message.attachments.map(({ name }) => name)]
             .filter(Boolean)
             .join('\n')
-        : ['Hermes', message.text, message.log?.code, message.afterLog, message.approval?.command]
-            .filter(Boolean)
-            .join('\n'),
+        : ['Hermes', message.text].filter(Boolean).join('\n'),
     )
     .join('\n\n')
 
@@ -152,10 +144,8 @@ function ShareChatDetails({ id, messages }: { id: string; messages: Message[] })
     <>
       <DialogTitle>Share chat</DialogTitle>
       <DialogDescription>
-        {useMocks
-          ? 'This link opens the chat when it is saved in this browser.'
-          : 'This link requires access to this Hermes instance.'}{' '}
-        Copy the transcript to share the conversation.
+        This link requires access to this Hermes instance. Copy the transcript to share the
+        conversation.
       </DialogDescription>
       <input
         readOnly
@@ -172,30 +162,21 @@ function ShareChatDetails({ id, messages }: { id: string; messages: Message[] })
   )
 }
 
-type AssistantMessage = Extract<Message, { role: 'assistant' }>
-type UserMessage = Extract<Message, { role: 'user' }>
-
 function userMessageKey({ text, attachments }: Pick<UserMessage, 'text' | 'attachments'>) {
   return JSON.stringify([text, attachments.map(({ name }) => name)])
 }
 
 const MessageHistory = memo(function MessageHistory({
   messages,
-  sessionId,
-  canRegenerate,
   messageWithActivity,
 }: {
   messages: Message[]
-  sessionId: string
-  canRegenerate: boolean
   messageWithActivity?: AssistantMessage
 }) {
-  return messages.map((message, index) => (
+  return messages.map((message) => (
     <ChatMessage
       key={message.id}
       message={messageWithActivity?.id === message.id ? messageWithActivity : message}
-      sessionId={sessionId}
-      canRegenerate={canRegenerate && index === messages.length - 1}
     />
   ))
 })
@@ -248,34 +229,33 @@ function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
   return { pendingUser, pendingAssistant, messageWithActivity }
 }
 
+type ThreadSession = { id: string; title: string; model?: string; messages: Message[] }
+
 function ChatThread({
   session,
   estimatedCost,
 }: {
-  session: Session
+  session: ThreadSession
   estimatedCost?: number | null
 }) {
   const [draft, setDraft] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
   const shouldFollow = useRef(true)
-  const demoBusy = useDemo((state) => Boolean(state.runs[session.id]))
   const runs = useRuns()
   const model = useSelectedModel(session.id)
   const turn = useRunState((turns) => turns[session.id])
-  const busy = useMocks ? demoBusy : Boolean(turn?.running)
-  const blocked = !useMocks && Boolean(turn?.review || turn?.checking || turn?.disconnected)
-  const send = useDemo((state) => state.send)
-  const stop = useDemo((state) => state.stop)
+  const busy = Boolean(turn?.running)
+  const blocked = Boolean(turn?.review || turn?.checking || turn?.disconnected)
   const { pendingUser, pendingAssistant, messageWithActivity } = useTurnMessages(
     session.messages,
-    !useMocks && turn?.accepted ? turn : undefined,
+    turn?.accepted ? turn : undefined,
   )
 
   const restore = useEffectEvent((id: string) => {
     runs.restore(id)
   })
   useEffect(() => {
-    if (!useMocks) restore(session.id)
+    restore(session.id)
   }, [session.id])
 
   const previous = useRef({ count: session.messages.length, busy })
@@ -289,13 +269,13 @@ function ChatThread({
 
   function submit(prompt: RunPrompt) {
     shouldFollow.current = true
-    return useMocks ? Boolean(send(prompt, session.id)) : runs.send(session.id, prompt, model)
+    return runs.send(session.id, prompt, model)
   }
 
   return (
     <>
       <TopBar action={<ShareChat id={session.id} messages={session.messages} />}>
-        <ModelPicker value={session.model} sessionId={session.id} />
+        <ModelPicker savedModel={session.model} sessionId={session.id} />
       </TopBar>
       <div
         ref={scroll}
@@ -307,49 +287,29 @@ function ChatThread({
       >
         <div className="mx-auto flex max-w-[760px] flex-col gap-7">
           <h1 className="sr-only">{session.title}</h1>
-          <MessageHistory
-            messages={session.messages}
-            sessionId={session.id}
-            canRegenerate={useMocks && !busy}
-            messageWithActivity={messageWithActivity}
-          />
-          {pendingUser && (
-            <ChatMessage
-              key={pendingUser.id}
-              message={pendingUser}
-              sessionId={session.id}
-              canRegenerate={false}
+          <MessageHistory messages={session.messages} messageWithActivity={messageWithActivity} />
+          {pendingUser && <ChatMessage key={pendingUser.id} message={pendingUser} />}
+          {pendingAssistant && <ChatMessage key={pendingAssistant.id} message={pendingAssistant} />}
+          {turn?.controls.map((control) => (
+            <RunControlCard
+              key={control.key}
+              control={control}
+              onRespond={(value) => runs.respond(session.id, control, value)}
             />
-          )}
-          {pendingAssistant && (
-            <ChatMessage
-              key={pendingAssistant.id}
-              message={pendingAssistant}
-              sessionId={session.id}
-              canRegenerate={false}
-            />
-          )}
-          {!useMocks &&
-            turn?.controls.map((control) => (
-              <RunControlCard
-                key={control.key}
-                control={control}
-                onRespond={(value) => runs.respond(session.id, control, value)}
-              />
-            ))}
-          {!useMocks && turn?.review && (
+          ))}
+          {turn?.review && (
             <RunReviewNotice
               review={turn.review}
               onReview={() => void runs.markReviewed(session.id)}
               onCheck={() => runs.reconnect(session.id)}
             />
           )}
-          {!useMocks && turn?.reviewed && (
+          {turn?.reviewed && (
             <p role="status" className="text-sm text-muted-foreground">
               Run marked as reviewed.
             </p>
           )}
-          {!useMocks && turn?.checking && (
+          {turn?.checking && (
             <p role="status" className="text-sm text-muted-foreground">
               Checking run status…
             </p>
@@ -396,25 +356,12 @@ function ChatThread({
             stopping={turn?.stopping}
             estimatedCost={estimatedCost}
             onSend={submit}
-            onStop={() => {
-              if (useMocks) stop(session.id)
-              else void runs.stop(session.id)
-            }}
+            onStop={() => void runs.stop(session.id)}
           />
-          {useMocks && (
-            <p className="mt-2 text-center text-xs text-muted-foreground">
-              Demo mode · simulated messages and actions
-            </p>
-          )}
         </div>
       </div>
     </>
   )
-}
-
-export function Conversation() {
-  const { id = '' } = useParams()
-  return useMocks ? <DemoConversation id={id} /> : <LiveConversation id={id} />
 }
 
 function useConversationTitle(title?: string | null) {
@@ -426,16 +373,10 @@ function useConversationTitle(title?: string | null) {
   }, [title])
 }
 
-function DemoConversation({ id }: { id: string }) {
-  const session = useDemo((state) => state.sessions.find((entry) => entry.id === id))
-  useConversationTitle(session?.title)
-  if (!session) return <EmptyPage title="Chat not found" />
-  return <ChatThread key={session.id} session={session} />
-}
-
 const emptyMessages: Message[] = []
 
-function LiveConversation({ id }: { id: string }) {
+export function Conversation() {
+  const { id = '' } = useParams()
   const session = useSession(id)
   useConversationTitle(session.data?.title)
   const messages = useMessages(id)
@@ -460,11 +401,10 @@ function LiveConversation({ id }: { id: string }) {
       </>
     )
   if (!session.data) return <EmptyPage title="Chat not found" />
-  const view: Session = {
+  const view: ThreadSession = {
     id,
     title: session.data.title || 'Conversation',
-    model: session.data.model ?? '',
-    group: 'recent',
+    model: session.data.model ?? undefined,
     messages: messages.data ?? emptyMessages,
   }
   const estimatedCost = isMeteredModel(catalog, selection, session.data.model)

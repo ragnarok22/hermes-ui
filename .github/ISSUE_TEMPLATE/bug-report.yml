@@ -28,8 +28,8 @@ body:
       description: Look for the Hermes UI and Hermes Agent versions in Server diagnostics.
       placeholder: |
         Hermes UI version or commit:
-        Hermes Agent version (for live use):
-        Install method (Docker or Node.js) and mode (live or demo):
+        Hermes Agent version:
+        Install method (Docker or Node.js):
         Browser and operating system:
     validations:
       required: true

@@ -5,9 +5,9 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { isRecord, json, request, useMocks } from './client'
+import { isRecord, json, request } from './client'
 import { readAttachmentHistory } from '@/lib/chat-attachments'
-import type { Message } from '@/mockup-data'
+import type { Message } from '@/lib/chat-types'
 
 export type HermesSession = {
   id: string
@@ -64,7 +64,6 @@ export function useSessions() {
     queryKey: sessionKeys.list,
     queryFn: ({ signal }) => listSessions(0, signal),
     staleTime: 30_000,
-    enabled: !useMocks,
   })
 }
 
@@ -98,7 +97,7 @@ function sessionQuery(id: string) {
 }
 
 export function useSession(id: string) {
-  return useQuery({ ...sessionQuery(id), enabled: !useMocks && Boolean(id) })
+  return useQuery({ ...sessionQuery(id), enabled: Boolean(id) })
 }
 
 function updateSessionList(query: QueryClient, session: HermesSession, insert = false) {
@@ -208,7 +207,7 @@ export function useMessages(id: string) {
           return []
         }),
       ),
-    enabled: !useMocks && Boolean(id),
+    enabled: Boolean(id),
   })
 }
 

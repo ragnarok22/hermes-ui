@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { isRecord, json, request, useMocks } from './client'
+import { isRecord, json, request } from './client'
 
 export type SetupStatus =
   | { configured: true }
@@ -48,7 +48,6 @@ export function useSetupStatus() {
       }
       return response.json()
     },
-    enabled: !useMocks,
     staleTime: Infinity,
   })
 }

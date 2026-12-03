@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { mockupData } from '@/mockup-data'
-import { ApiError, isRecord, request, useMocks } from './client'
+import { ApiError, isRecord, request } from './client'
 
 export type ServerHealth = {
   status: 'ok' | 'degraded'
@@ -15,7 +14,6 @@ export function getServerStatus(
   health: ServerHealth | undefined,
   error: Error | null,
 ): ServerStatus {
-  if (useMocks) return { label: 'Demo mode', tone: 'neutral' }
   if (error instanceof ApiError) {
     if (error.status === 401) return { label: 'Authentication failed', tone: 'danger' }
     if (error.status === 403) return { label: 'Access denied', tone: 'danger' }
@@ -33,13 +31,11 @@ export async function fetchServerHealth(signal: AbortSignal): Promise<ServerHeal
   const timeout = AbortSignal.timeout(8_000)
   const options = { signal: AbortSignal.any([signal, timeout]) }
   try {
-    const data = useMocks
-      ? mockupData.health
-      : await request<unknown>('/health/detailed', options).catch((error: unknown) => {
-          if (error instanceof ApiError && error.status === 404)
-            return request<unknown>('/health', options)
-          throw error
-        })
+    const data = await request<unknown>('/health/detailed', options).catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 404)
+        return request<unknown>('/health', options)
+      throw error
+    })
     if (!isRecord(data) || (data.status !== 'ok' && data.status !== 'degraded')) {
       throw new Error('Hermes returned an unrecognized health response.')
     }
@@ -70,7 +66,7 @@ export function useServerHealth() {
     queryKey: ['hermes', 'server-health'],
     queryFn: ({ signal }) => fetchServerHealth(signal),
     staleTime: 30_000,
-    refetchInterval: useMocks ? false : 60_000,
+    refetchInterval: 60_000,
     retry: false,
   })
 }

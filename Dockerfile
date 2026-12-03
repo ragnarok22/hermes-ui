@@ -9,7 +9,6 @@ COPY server/security-headers.json ./server/
 COPY public/ ./public/
 COPY shared/ ./shared/
 COPY src/ ./src/
-ARG VITE_USE_MOCKS=false
 ARG HERMES_UI_BUILD_VERSION
 RUN npm run build
 

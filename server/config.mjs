@@ -54,7 +54,6 @@ export function configure() {
   const hasEnvFile = existsSync(envFile)
   if (hasEnvFile) loadEnvFile(envFile)
 
-  const mockMode = process.env.VITE_USE_MOCKS === 'true'
   const storedGateway =
     hasEnvFile && (!process.env.HERMES_URL || !process.env.HERMES_API_KEY)
       ? parseEnv(readFileSync(envFile, 'utf8'))
@@ -113,5 +112,5 @@ export function configure() {
       throw new Error('Memory requires a loopback Dashboard URL and a loopback HOST for Hermes UI.')
     }
   }
-  return { url, key, envFile, mockMode, port, publicOrigin, trustedProxyIps, dashboard, host }
+  return { url, key, envFile, port, publicOrigin, trustedProxyIps, dashboard, host }
 }

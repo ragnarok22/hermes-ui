@@ -5,7 +5,6 @@ import type { BundledLanguage, TokensResult } from 'shiki/bundle/web'
 type CodeBlockProps = {
   code: string
   language: string
-  title?: string
 }
 
 type Highlight = CodeBlockProps & { result: TokensResult }
@@ -18,7 +17,7 @@ async function highlightCode(code: string, language: string) {
   }
 }
 
-export function CodeBlock({ code, language, title }: CodeBlockProps) {
+export function CodeBlock({ code, language }: CodeBlockProps) {
   const [highlight, setHighlight] = useState<Highlight>()
 
   useEffect(() => {
@@ -43,7 +42,7 @@ export function CodeBlock({ code, language, title }: CodeBlockProps) {
   return (
     <div className="not-prose min-w-0 overflow-hidden rounded-2xl border border-transparent bg-muted/70">
       <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-1 text-xs text-muted-foreground">
-        <span>{title ?? (language === 'text' ? 'Code' : language)}</span>
+        <span>{language === 'text' ? 'Code' : language}</span>
         <CopyControl text={code} label="Copy code" />
       </div>
       <pre

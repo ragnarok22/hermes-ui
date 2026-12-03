@@ -18,7 +18,6 @@ A self-hosted web interface for [Hermes Agent](https://hermes-agent.nousresearch
 - **Memory** shows the active profile's `USER.md` and `MEMORY.md` through an optional [read-only Dashboard plugin](INSTALLATION.md#optional-read-only-memory).
 - **Skills** lists installed skills. The read-only Tools tab shows the Hermes API server's toolsets and their availability. Connecting a private Hermes Dashboard adds catalog search, installation, and enablement controls.
 - **Scheduled tasks** can be listed, paused, resumed, and run on demand. New schedules are sent to Hermes as chat requests.
-- **Demo mode** works with sample data and simulates attachments using filenames.
 
 ## Installation
 

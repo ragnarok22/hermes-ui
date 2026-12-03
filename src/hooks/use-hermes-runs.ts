@@ -27,9 +27,9 @@ import {
 import { readSse } from '@/api/sse'
 import type { ModelSelection } from '@/api/models'
 import type { RunPrompt } from '@/lib/chat-attachments'
+import type { Attachment, Message, ToolCall } from '@/lib/chat-types'
 import { createId } from '@/lib/id'
 import { forgetRun, trackedRun, trackRun } from '@/lib/tracked-runs'
-import type { Attachment, Message, ToolCall } from '@/mockup-data'
 
 const validChoices = new Set<ApprovalChoice>(['once', 'session', 'always', 'deny'])
 const terminalStatuses = new Set(['completed', 'failed', 'interrupted', 'cancelled'])
@@ -39,7 +39,6 @@ export type RunControl = ControlIdentity & { key: string } & (
     | { kind: 'clarify'; question: string }
   )
 
-type LiveTool = ToolCall & { id: string; failed?: boolean }
 export type RunReview = { canResolve: boolean; pending?: boolean; error?: string }
 
 export type LiveTurn = {
@@ -47,7 +46,7 @@ export type LiveTurn = {
   text?: string
   attachments?: Attachment[]
   output: string
-  tools: LiveTool[]
+  tools: ToolCall[]
   controls: RunControl[]
   running: boolean
   stopping: boolean
@@ -108,7 +107,7 @@ function addControl(controls: RunControl[], control: RunControl) {
   return [...controls.filter((existing) => existing.key !== control.key), control]
 }
 
-function updateTool(tools: LiveTool[], event: Record<string, unknown>, name: string, type: string) {
+function updateTool(tools: ToolCall[], event: Record<string, unknown>, name: string, type: string) {
   const isChild = type.startsWith('subagent.')
   const key = isChild
     ? (event.child_session_id ??
@@ -127,7 +126,7 @@ function updateTool(tools: LiveTool[], event: Record<string, unknown>, name: str
   const detail = [event.preview, event.summary, event.task, previous?.output].find(
     (value) => typeof value === 'string' && value.length > 0,
   )
-  const next: LiveTool = {
+  const next: ToolCall = {
     id: previous?.id ?? (key === undefined ? createId() : String(key)),
     kind,
     label: name,

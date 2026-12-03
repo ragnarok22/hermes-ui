@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ApiError, request, useMocks } from './client'
-import { mockupData } from '@/mockup-data'
+import { ApiError, request } from './client'
 
 export type MemoryStore = {
   id: 'user' | 'memory'
@@ -13,7 +12,6 @@ export type MemoryStore = {
 export type MemorySnapshot = { profile: string; readAt: string; stores: MemoryStore[] }
 
 export async function fetchMemory(signal?: AbortSignal): Promise<MemorySnapshot> {
-  if (useMocks) return { ...mockupData.memory, readAt: new Date().toISOString() }
   try {
     return await request<MemorySnapshot>('/dashboard/memory', { signal })
   } catch (error) {

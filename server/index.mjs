@@ -219,10 +219,9 @@ export function createApp(config, setupToken) {
 
 async function start() {
   const config = configure()
-  const setupToken =
-    !config.mockMode && !isConfigured(config)
-      ? Buffer.from(randomBytes(32).toString('base64url'))
-      : undefined
+  const setupToken = isConfigured(config)
+    ? undefined
+    : Buffer.from(randomBytes(32).toString('base64url'))
   let frontendUrl = config.publicOrigin
   if (process.argv.includes('--dev')) {
     const { createServer } = await import('vite')

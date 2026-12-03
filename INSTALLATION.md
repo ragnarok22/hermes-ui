@@ -1,6 +1,6 @@
 # Install Hermes UI
 
-Use a recent [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart) installation with a configured model provider for live use. The recommended install uses [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2.24.4 or later. For development or a local build, see [Node.js](#nodejs). To try the interface without an agent, skip to [Demo mode](#demo-mode).
+Use a recent [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart) installation with a configured model provider. The recommended install uses [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2.24.4 or later. For development or a local build, see [Node.js](#nodejs).
 
 ## When Hermes installs the UI
 
@@ -195,16 +195,3 @@ Hermes UI accepts loopback connections by default. If the proxy connects from an
 - **iPhone** — Open the HTTPS URL in Safari and choose **Share → Add to Home Screen**. Enable **Open as Web App** if shown. [Apple's Safari guide](https://support.apple.com/guide/iphone/iphea86e5236/ios)
 
 After the first online visit, the cached interface can reopen offline. Live chats and other live Hermes operations require a connection.
-
-## Demo mode
-
-Set `VITE_USE_MOCKS=true` in the UI's `.env` and run `npm run dev`. Open `/c/staging-deploy` for a sample chat with tool activity and an approval. To run the demo as a production build, keep the flag set for both `npm run build` and `npm start`. Rebuild after changing the flag.
-
-For a Docker demo on Linux, run these commands from a [source checkout](#nodejs). The demo uses a separate image and a loopback listener with host networking.
-
-```sh
-docker build --build-arg VITE_USE_MOCKS=true -t hermes-ui-demo .
-docker run --rm --network host -e PORT=8081 -e VITE_USE_MOCKS=true hermes-ui-demo
-```
-
-Open [http://127.0.0.1:8081/c/staging-deploy](http://127.0.0.1:8081/c/staging-deploy). Demo data lives in [`src/mockup-data.ts`](src/mockup-data.ts), and changes are saved in the current browser.

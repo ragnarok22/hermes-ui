@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { useMocks } from './client'
 
 declare const __HERMES_UI_VERSION__: string
 
@@ -22,7 +21,6 @@ export function useUpdates() {
       }
       return response.json()
     },
-    enabled: !useMocks,
     staleTime: 60 * 60 * 1000,
     refetchInterval: 60 * 60 * 1000,
   })

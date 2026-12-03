@@ -1,6 +1,5 @@
 import { Check, ChevronDown } from 'lucide-react'
 import { memo, useState } from 'react'
-import { useMocks } from '@/api/client'
 import {
   modelKey,
   useModels,
@@ -19,27 +18,17 @@ import {
 } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { isMeteredProvider } from '@/lib/model-billing'
-import { mockupData } from '@/mockup-data'
-import { useDemo } from '@/stores/demo-store'
 import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
 import { ProviderLogo } from './provider-logo'
 
 type ModelOption = {
   id: string
   name: string
-  shortName?: string
   price?: string
-  selection?: ModelSelection
+  selection: ModelSelection
 }
 
 type ModelGroup = { id: string; label: string; options: ModelOption[] }
-
-const demoGroups: ModelGroup[] = [
-  ...new Set(mockupData.models.map(({ providerId }) => providerId)),
-].map((id) => {
-  const options = mockupData.models.filter((model) => model.providerId === id)
-  return { id, label: options[0].provider, options }
-})
 
 function priceLabel(pricing: ModelPricing | undefined) {
   if (!pricing) return
@@ -56,7 +45,7 @@ function priceLabel(pricing: ModelPricing | undefined) {
   if (rates.length) return rates.join(' · ') + ' per 1M tokens'
 }
 
-function liveModelGroups(catalog?: ModelInventory): ModelGroup[] {
+function modelGroups(catalog?: ModelInventory): ModelGroup[] {
   return (catalog?.providers ?? [])
     .filter(({ models }) => models?.length)
     .map((provider) => {
@@ -79,13 +68,10 @@ function liveModelGroups(catalog?: ModelInventory): ModelGroup[] {
 
 function findCurrentOption(
   options: ModelOption[],
-  value: string,
   savedName: string,
   selected?: ModelSelection,
   catalog?: ModelInventory,
 ) {
-  if (useMocks) return options.find(({ id }) => id === value)
-
   const preferred =
     selected ?? (catalog && { model: savedName || catalog.model, provider: catalog.provider })
   const preferredId = preferred && modelKey(preferred)
@@ -103,27 +89,26 @@ function filterModels(_value: string, search: string, keywords: string[] = []) {
 }
 
 export const ModelPicker = memo(function ModelPicker({
-  value,
+  savedModel = '',
   sessionId,
 }: {
-  value: string
+  savedModel?: string
   sessionId?: string
 }) {
   const [open, setOpen] = useState(false)
   const catalog = useModels()
   const selected = useSelectedModel(sessionId)
   const select = useModelSelection((state) => state.select)
-  const selectDemo = useDemo((state) => state.selectModel)
-  const groups = useMocks ? demoGroups : liveModelGroups(catalog.data)
+  const groups = modelGroups(catalog.data)
   const current = findCurrentOption(
     groups.flatMap((group) => group.options),
-    value,
-    sessionId ? value : '',
+    savedModel,
     selected,
     catalog.data,
   )
   const currentGroup = current && groups.find(({ options }) => options.includes(current))
-  const name = current?.name || selected?.model || value || catalog.data?.model || 'Default model'
+  const name =
+    current?.name || selected?.model || savedModel || catalog.data?.model || 'Default model'
   const triggerLabel = currentGroup
     ? `Model: ${name}, provider: ${currentGroup.label}`
     : `Model: ${name}`
@@ -142,7 +127,6 @@ export const ModelPicker = memo(function ModelPicker({
         setOpen(nextOpen)
         if (
           nextOpen &&
-          !useMocks &&
           (catalog.isStale ||
             catalog.isError ||
             catalog.data?.providers.some(({ pricing_pending }) => pricing_pending))
@@ -159,12 +143,7 @@ export const ModelPicker = memo(function ModelPicker({
         >
           <ProviderLogo provider={currentGroup?.id ?? selected?.provider} />
           <span className="font-semibold">Hermes</span>
-          <span className="min-w-0 truncate font-normal text-muted-foreground sm:hidden">
-            {current?.shortName ?? name}
-          </span>
-          <span className="hidden min-w-0 truncate font-normal text-muted-foreground sm:inline">
-            {name}
-          </span>
+          <span className="min-w-0 truncate font-normal text-muted-foreground">{name}</span>
           <ChevronDown aria-hidden="true" className="text-muted-foreground" />
         </Button>
       </PopoverTrigger>
@@ -198,8 +177,7 @@ export const ModelPicker = memo(function ModelPicker({
                     data-current={model.id === current?.id ? '' : undefined}
                     className="min-h-11 cursor-pointer justify-between gap-2.5 data-current:font-semibold sm:min-h-8"
                     onSelect={() => {
-                      if (model.selection) select(model.selection, sessionId)
-                      else selectDemo(model.id, sessionId)
+                      select(model.selection, sessionId)
                       setOpen(false)
                     }}
                   >

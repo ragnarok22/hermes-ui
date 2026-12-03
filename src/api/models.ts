@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { request, useMocks } from './client'
+import { request } from './client'
 
 export type ModelSelection = { model: string; provider: string }
 
@@ -33,7 +33,6 @@ export function useModels() {
     queryKey: ['hermes', 'models'],
     queryFn: ({ signal }) =>
       request<ModelInventory>('/api/model/options?include_unconfigured=false', { signal }),
-    enabled: !useMocks,
     staleTime: 60_000,
   })
 }

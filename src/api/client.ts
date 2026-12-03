@@ -54,5 +54,3 @@ export function json(method: string, body: unknown, headers?: HeadersInit): Requ
   merged.set('Content-Type', 'application/json')
   return { method, headers: merged, body: JSON.stringify(body) }
 }
-
-export const useMocks = import.meta.env.VITE_USE_MOCKS === 'true'

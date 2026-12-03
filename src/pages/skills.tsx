@@ -2,7 +2,6 @@ import { Plus } from 'lucide-react'
 import { Tabs } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useMocks } from '@/api/client'
 import {
   dashboardSkillsKey,
   installSkill,
@@ -19,11 +18,18 @@ import { Link } from 'react-router-dom'
 import { PageContent, SearchField } from '@/components/page-content'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
-import type { Skill } from '@/mockup-data'
-import { useDemo } from '@/stores/demo-store'
 
 const tabClass =
   'rounded-full px-4 py-1.5 text-sm font-medium data-[state=active]:bg-background data-[state=active]:shadow-sm'
+
+type Skill = {
+  id: string
+  name: string
+  source: string
+  description: string
+  installed: boolean
+  enabled: boolean
+}
 
 function SkillCard({
   skill,
@@ -81,8 +87,6 @@ function SkillCard({
 }
 
 export function SkillsPage() {
-  const demo = useDemo((state) => state.skills)
-  const updateDemo = useDemo((state) => state.updateSkill)
   const [tab, setTab] = useState('installed')
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
@@ -110,33 +114,31 @@ export function SkillsPage() {
 
   const configured = dashboard.isSuccess
   const active = new Map((dashboard.data ?? []).map((skill) => [skill.name, skill]))
-  const skills: Skill[] = useMocks
-    ? demo
-    : [
-        ...(installed.data ?? []).map((skill) => ({
-          id: skill.name,
-          name: skill.name,
-          description: skill.description ?? '',
-          source: skill.category ?? 'Hermes',
-          installed: true,
-          enabled: active.get(skill.name)?.enabled ?? false,
-        })),
-        ...(catalog.data?.results ?? [])
-          .filter((entry) => !Object.hasOwn(catalog.data?.installed ?? {}, entry.identifier))
-          .map((entry) => ({
-            id: entry.identifier,
-            name: entry.name,
-            description: entry.description ?? '',
-            source: entry.source ?? 'Hub',
-            installed: false,
-            enabled: false,
-          })),
-      ]
+  const skills: Skill[] = [
+    ...(installed.data ?? []).map((skill) => ({
+      id: skill.name,
+      name: skill.name,
+      description: skill.description ?? '',
+      source: skill.category ?? 'Hermes',
+      installed: true,
+      enabled: active.get(skill.name)?.enabled ?? false,
+    })),
+    ...(catalog.data?.results ?? [])
+      .filter((entry) => !Object.hasOwn(catalog.data?.installed ?? {}, entry.identifier))
+      .map((entry) => ({
+        id: entry.identifier,
+        name: entry.name,
+        description: entry.description ?? '',
+        source: entry.source ?? 'Hub',
+        installed: false,
+        enabled: false,
+      })),
+  ]
   const installedCount = skills.filter(({ installed }) => installed).length
   const needle = query.trim().toLocaleLowerCase()
   const shown = skills.filter(
     ({ name, description, installed }) =>
-      (!installed && !useMocks) || (name + ' ' + description).toLocaleLowerCase().includes(needle),
+      !installed || (name + ' ' + description).toLocaleLowerCase().includes(needle),
   )
   const createSkillPrompt = suggestions[2].text
 
@@ -198,16 +200,13 @@ export function SkillsPage() {
                 <SkillCard
                   key={skill.id}
                   skill={skill}
-                  available={useMocks || configured}
+                  available={configured}
                   busy={mutation.isPending}
-                  onChange={(enabled) => {
-                    if (useMocks) updateDemo(skill.id, enabled)
-                    else mutation.mutate({ skill, enabled })
-                  }}
+                  onChange={(enabled) => mutation.mutate({ skill, enabled })}
                 />
               ))}
               <div className="col-span-full">
-                {!useMocks && tab === 'installed' && (
+                {tab === 'installed' && (
                   <RequestState
                     loading={installed.isLoading}
                     error={installed.error}
@@ -216,7 +215,7 @@ export function SkillsPage() {
                     }}
                   />
                 )}
-                {!useMocks && tab === 'explore' && (
+                {tab === 'explore' && (
                   <RequestState
                     loading={catalog.isLoading}
                     error={catalog.error}
@@ -232,11 +231,11 @@ export function SkillsPage() {
                   !installed.error &&
                   !catalog.error && (
                     <p className="py-8 text-center text-sm text-muted-foreground">
-                      {!useMocks && tab === 'explore' && !configured
+                      {tab === 'explore' && !configured
                         ? 'Connect the Dashboard to search for and install skills.'
                         : needle
                           ? 'No skills match your search.'
-                          : tab === 'explore' && !useMocks
+                          : tab === 'explore'
                             ? 'Search the Hermes skill catalog.'
                             : 'No skills in this section.'}
                     </p>

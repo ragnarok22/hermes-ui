@@ -2,7 +2,6 @@ import { ArrowUp, CalendarClock, Clock } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useMocks } from '@/api/client'
 import { controlJob, deleteJob, jobsKey, updateJob, useJobs, type HermesJob } from '@/api/jobs'
 import { PageContent } from '@/components/page-content'
 import { RenameDeleteActions, type RenameDeleteAction } from '@/components/rename-delete-actions'
@@ -12,10 +11,18 @@ import { Switch } from '@/components/ui/switch'
 import { useRuns } from '@/hooks/use-hermes-runs'
 import { jobPlaceholder } from '@/lib/chat-copy'
 import { cn } from '@/lib/utils'
-import type { Job } from '@/mockup-data'
-import { useDemo } from '@/stores/demo-store'
 
 const statusColor = { success: 'bg-success', failed: 'bg-destructive', idle: 'bg-input' }
+
+type Job = {
+  name: string
+  schedule: string
+  cron: string
+  next: string
+  last: string
+  status: keyof typeof statusColor
+  enabled: boolean
+}
 
 function TaskRow({
   job,
@@ -28,7 +35,7 @@ function TaskRow({
   running: boolean
   onToggle: (enabled: boolean) => void
   onRun: () => void
-  actions?: React.ReactNode
+  actions: React.ReactNode
 }) {
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 px-[18px] py-4 hover:bg-sidebar">
@@ -79,20 +86,6 @@ function TaskRow({
   )
 }
 
-function DemoTaskRow({ job }: { job: Job }) {
-  const running = useDemo((state) => Boolean(state.runningJobs[job.id]))
-  const toggle = useDemo((state) => state.toggleJob)
-  const run = useDemo((state) => state.runJob)
-  return (
-    <TaskRow
-      job={job}
-      running={running}
-      onToggle={(enabled) => toggle(job.id, enabled)}
-      onRun={() => run(job.id)}
-    />
-  )
-}
-
 const formatter = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 
 function timestamp(value?: string | null) {
@@ -100,7 +93,7 @@ function timestamp(value?: string | null) {
   return date && !Number.isNaN(date.getTime()) ? formatter.format(date) : undefined
 }
 
-function LiveTaskRow({ job }: { job: HermesJob }) {
+function ScheduledTaskRow({ job }: { job: HermesJob }) {
   const [dialog, setDialog] = useState<RenameDeleteAction['type']>()
   const query = useQueryClient()
   const action = useMutation({
@@ -127,7 +120,6 @@ function LiveTaskRow({ job }: { job: HermesJob }) {
             ? 'Canceled'
             : undefined
   const view: Job = {
-    id: job.id,
     name: job.name,
     schedule: job.schedule_display ?? job.schedule?.display ?? '',
     cron: job.schedule?.expr ?? '',
@@ -168,16 +160,14 @@ function LiveTaskRow({ job }: { job: HermesJob }) {
 }
 
 export function TasksPage() {
-  const demo = useDemo((state) => state.jobs)
-  const add = useDemo((state) => state.addJob)
   const jobs = useJobs()
   const { openConversation } = useRuns()
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
   const taskInput = useRef<HTMLInputElement>(null)
   const hasDraft = Boolean(draft.trim())
-  const hasJobs = (useMocks ? demo.length : (jobs.data?.length ?? 0)) > 0
-  const showEmpty = !hasJobs && (useMocks || jobs.isSuccess)
+  const hasJobs = (jobs.data?.length ?? 0) > 0
+  const showEmpty = !hasJobs && jobs.isSuccess
   const create = useMutation({
     mutationFn: (text: string) => openConversation({ text, attachments: [] }),
     onSuccess: (id) => void navigate('/c/' + encodeURIComponent(id)),
@@ -193,10 +183,7 @@ export function TasksPage() {
         onSubmit={(event) => {
           event.preventDefault()
           if (!hasDraft || create.isPending) return
-          if (useMocks) {
-            add(draft.trim())
-            setDraft('')
-          } else create.mutate(draft)
+          create.mutate(draft)
         }}
         className="flex items-center gap-2.5 rounded-[28px] border py-2 pl-[18px] pr-2 shadow-[0_2px_10px_rgba(0,0,0,0.04)] focus-within:border-ring"
       >
@@ -219,20 +206,18 @@ export function TasksPage() {
         </Button>
       </form>
       <RequestState error={create.error} />
-      {!useMocks && (
-        <RequestState
-          loading={jobs.isLoading}
-          error={jobs.error}
-          retry={() => {
-            void jobs.refetch()
-          }}
-        />
-      )}
+      <RequestState
+        loading={jobs.isLoading}
+        error={jobs.error}
+        retry={() => {
+          void jobs.refetch()
+        }}
+      />
       {hasJobs && (
         <ul className="divide-y divide-border overflow-hidden rounded-2xl border">
-          {useMocks
-            ? demo.map((job) => <DemoTaskRow key={job.id} job={job} />)
-            : jobs.data?.map((job) => <LiveTaskRow key={job.id} job={job} />)}
+          {jobs.data?.map((job) => (
+            <ScheduledTaskRow key={job.id} job={job} />
+          ))}
         </ul>
       )}
       {showEmpty && (
@@ -263,11 +248,6 @@ export function TasksPage() {
             {hasDraft ? 'Continue editing' : 'Try an example'}
           </Button>
         </section>
-      )}
-      {useMocks && (
-        <p className="text-[13px] text-muted-foreground">
-          Schedules and runs are simulated in demo mode.
-        </p>
       )}
     </PageContent>
   )

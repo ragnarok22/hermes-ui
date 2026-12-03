@@ -11,9 +11,7 @@
     <!-- /page-metadata -->
     <script>
       try {
-        const savedTheme = JSON.parse(
-          localStorage.getItem('hermes-ui-preferences') ?? localStorage.getItem('hermes-ui-demo'),
-        )?.state?.theme
+        const savedTheme = JSON.parse(localStorage.getItem('hermes-ui-preferences'))?.state?.theme
         const dark = savedTheme
           ? savedTheme === 'dark'
           : matchMedia('(prefers-color-scheme: dark)').matches

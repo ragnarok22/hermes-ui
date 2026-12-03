@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { json, request, useMocks } from './client'
+import { json, request } from './client'
 
 type HermesSkill = { name: string; description?: string; category?: string }
 
@@ -12,7 +12,6 @@ export function useSkills() {
       })
       return Array.isArray(result) ? result : result.data
     },
-    enabled: !useMocks,
   })
 }
 
@@ -26,7 +25,6 @@ export function useDashboardSkills() {
   return useQuery({
     queryKey: dashboardSkillsKey,
     queryFn: ({ signal }) => request<DashboardSkill[]>('/dashboard/api/skills', { signal }),
-    enabled: !useMocks,
     staleTime: 20_000,
     retry: false,
   })
@@ -40,7 +38,7 @@ export function useSkillCatalog(query: string, active: boolean) {
         `/dashboard/api/skills/hub/search?q=${encodeURIComponent(query)}`,
         { signal },
       ),
-    enabled: !useMocks && active && Boolean(query),
+    enabled: active && Boolean(query),
     staleTime: 20_000,
     retry: false,
   })

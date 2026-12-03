@@ -17,7 +17,7 @@ npm ci
 npm run dev
 ```
 
-Open the URL printed by Vite, usually `http://localhost:5173`. To work without a Hermes Agent, add `VITE_USE_MOCKS=true` to your local `.env` before starting. For a live connection, follow the [Node.js setup](INSTALLATION.md#nodejs).
+Open the URL printed by Vite, usually `http://localhost:5173`. Follow the [Node.js setup](INSTALLATION.md#nodejs) to connect Hermes Agent.
 
 The web app lives in `src/`, the UI server in `server/`, and the optional Hermes Dashboard plugin in `plugins/`. Follow the naming conventions in [AGENTS.md](AGENTS.md).
 

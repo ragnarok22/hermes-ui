@@ -2,7 +2,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Check, CircleAlert, Eye, EyeOff, Globe, KeyRound, Lock } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Navigate, Outlet, useNavigate } from 'react-router-dom'
-import { useMocks } from '@/api/client'
 import {
   readConnectionInfo,
   SetupError,
@@ -57,7 +56,7 @@ function PendingSetup({ query }: { query: ReturnType<typeof useSetupStatus> }) {
 
 export function RequireConnection() {
   const status = useSetupStatus()
-  if (useMocks || status.data?.configured) return <Outlet />
+  if (status.data?.configured) return <Outlet />
   if (status.data) return <Navigate to="/setup" replace />
   return <PendingSetup query={status} />
 }
@@ -375,7 +374,7 @@ export function SetupPage() {
     return () => window.removeEventListener('hashchange', readLink)
   }, [])
 
-  if (useMocks || status.data?.configured) return <Navigate to="/" replace />
+  if (status.data?.configured) return <Navigate to="/" replace />
   if (!status.data) return <PendingSetup query={status} />
   return (
     <SetupForm

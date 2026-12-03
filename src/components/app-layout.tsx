@@ -16,7 +16,6 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { useMocks } from '@/api/client'
 import { useJobs } from '@/api/jobs'
 import { getServerStatus, useServerHealth } from '@/api/server-health'
 import {
@@ -36,8 +35,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/s
 import { Sidebar } from '@/components/ui/sidebar'
 import { isUpdateAvailable } from '@/lib/update-status'
 import { cn } from '@/lib/utils'
-import { mockupData } from '@/mockup-data'
-import { useDemo } from '@/stores/demo-store'
+import { usePreferences } from '@/stores/preferences'
 
 const desktop = '(min-width: 768px)'
 const systemTheme = '(prefers-color-scheme: dark)'
@@ -102,11 +100,8 @@ function SidebarNavigation({
   onNavigate?: () => void
   onSearch: (trigger: HTMLButtonElement) => void
 }) {
-  const demoJobs = useDemo((state) => state.jobs)
   const jobs = useJobs()
-  const activeJobs = (useMocks ? demoJobs : (jobs.data ?? [])).filter(
-    ({ enabled }) => enabled,
-  ).length
+  const activeJobs = jobs.data?.filter(({ enabled }) => enabled).length ?? 0
 
   return (
     <nav aria-label="Main navigation" className="flex flex-col gap-0.5">
@@ -172,14 +167,13 @@ function SidebarFooter({
   onNavigate?: () => void
   updateAvailable: boolean
 }) {
-  const theme = useDemo((state) => state.theme)
-  const toggleTheme = useDemo((state) => state.toggleTheme)
+  const theme = usePreferences((state) => state.theme)
+  const toggleTheme = usePreferences((state) => state.toggleTheme)
   const systemDark = useSyncExternalStore(
     subscribeToTheme,
     () => window.matchMedia(systemTheme).matches,
   )
   const dark = theme ? theme === 'dark' : systemDark
-  const name = useMocks ? mockupData.profile.name : 'Hermes'
   const status = getServerStatus(health.data, health.error)
   const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
   const diagnosticsLabel = `Server diagnostics, ${status.label}`
@@ -224,10 +218,10 @@ function SidebarFooter({
             aria-hidden="true"
             className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-[13px] font-semibold"
           >
-            {name[0]}
+            H
           </span>
           <div className={cn('min-w-0 whitespace-nowrap', sidebarLabelClasses)}>
-            <div className="truncate text-sm font-medium">{name}</div>
+            <div className="truncate text-sm font-medium">Hermes</div>
             <div className="flex text-xs text-muted-foreground">
               <StatusLabel {...status} />
             </div>
@@ -280,7 +274,6 @@ function SidebarContent({
   health: ReturnType<typeof useServerHealth>
   updateAvailable: boolean
 }) {
-  const demo = useDemo((state) => state.sessions)
   const { head, older, hasMore } = useSessionHistory()
   const [mountedAt] = useState(Date.now)
   const now = new Date(
@@ -288,7 +281,7 @@ function SidebarContent({
   )
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000
   const recent = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime() / 1000
-  const history = useMemo(() => {
+  const { sessions, reachedCutoff } = useMemo(() => {
     const { rows, reachedCutoff } = collectSessions(
       head.data ? [head.data, ...(older.data?.pages ?? [])] : [],
       recent,
@@ -302,8 +295,7 @@ function SidebarContent({
       reachedCutoff,
     }
   }, [head.data, older.data, recent, today])
-  const sessions = useMocks ? demo : history.sessions
-  const moreRecent = hasMore && !history.reachedCutoff
+  const moreRecent = hasMore && !reachedCutoff
   const loadOlder = () => void older.fetchNextPage({ cancelRefetch: false })
   const toggleRef = useRef<HTMLButtonElement>(null)
   const desktopToggle =
@@ -418,7 +410,7 @@ function SidebarContent({
                           />
                           <span className="truncate">{session.title}</span>
                         </NavLink>
-                        {!useMocks && <SessionActions id={session.id} title={session.title} />}
+                        <SessionActions id={session.id} title={session.title} />
                       </li>
                     ))}
                   </ul>
@@ -452,26 +444,19 @@ function SidebarContent({
 
 function ChatSearch({ onSelect }: { onSelect: () => void }) {
   const [query, setQuery] = useState('')
-  const demo = useDemo((state) => state.sessions)
   const { head, older, hasMore } = useSessionHistory()
   const needle = query.trim().toLocaleLowerCase()
-  const label = useMocks ? 'Search by title or message' : 'Search by title or preview'
+  const label = 'Search by title or preview'
   const index = useMemo(
     () =>
-      useMocks
-        ? demo.map(({ id, title, messages }) => ({
-            id,
-            title,
-            preview: messages.map(({ text }) => text).join(' '),
-          }))
-        : collectSessions(head.data ? [head.data, ...(older.data?.pages ?? [])] : []).rows.map(
-            (session) => ({
-              id: session.id,
-              title: sessionTitle(session),
-              preview: session.preview,
-            }),
-          ),
-    [demo, head.data, older.data],
+      collectSessions(head.data ? [head.data, ...(older.data?.pages ?? [])] : []).rows.map(
+        (session) => ({
+          id: session.id,
+          title: sessionTitle(session),
+          preview: session.preview,
+        }),
+      ),
+    [head.data, older.data],
   )
   const results = useMemo(
     () =>
@@ -561,9 +546,9 @@ export function AppLayout() {
     isUpdateAvailable(uiVersion, releases?.hermesUi?.version) === true ||
     (!health.isError &&
       isUpdateAvailable(health.data?.version, releases?.hermesAgent?.version) === true)
-  const theme = useDemo((state) => state.theme)
-  const desktopOpen = useDemo((state) => state.sidebarOpen)
-  const setDesktopOpen = useDemo((state) => state.setSidebarOpen)
+  const theme = usePreferences((state) => state.theme)
+  const desktopOpen = usePreferences((state) => state.sidebarOpen)
+  const setDesktopOpen = usePreferences((state) => state.setSidebarOpen)
   const systemDark = useSyncExternalStore(
     subscribeToTheme,
     () => window.matchMedia(systemTheme).matches,

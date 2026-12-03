@@ -28,12 +28,12 @@ export function setupRoutes(app, config, token) {
   const failure = (c, code, status) => c.json({ code }, status, noStore)
 
   app.get('/ui-api/setup/status', (c) => {
-    if (isConfigured(config) || config.mockMode) return c.json({ configured: true }, 200, noStore)
+    if (isConfigured(config)) return c.json({ configured: true }, 200, noStore)
     return c.json({ configured: false, needsUrl: !config.url, needsKey: !config.key }, 200, noStore)
   })
 
   const requireSetupToken = (c, next) => {
-    if (isConfigured(config) || config.mockMode) return failure(c, 'already_configured', 409)
+    if (isConfigured(config)) return failure(c, 'already_configured', 409)
     const provided = Buffer.from(c.req.header('X-Hermes-Setup-Token') ?? '')
     if (!token || provided.length !== token.length || !timingSafeEqual(provided, token)) {
       return failure(c, 'setup_link_required', 403)

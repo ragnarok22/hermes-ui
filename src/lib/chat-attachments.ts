@@ -1,10 +1,13 @@
-import type { Attachment, Prompt } from '../mockup-data'
+import type { ReasoningMode } from './chat-copy'
+import type { Attachment, UserMessage } from './chat-types'
 
 type TextPart = { type: 'text'; text: string }
 type ImagePart = { type: 'image_url'; image_url: { url: string } }
 
 export type RunInput = string | [{ role: 'user'; content: (TextPart | ImagePart)[] }]
-export type RunPrompt = Prompt & { input?: RunInput }
+type PromptContent = Pick<UserMessage, 'text' | 'attachments'>
+
+export type RunPrompt = PromptContent & { mode?: ReasoningMode; input?: RunInput }
 export type DraftAttachment = Attachment & { file: File }
 
 const imageTypes: Record<string, string> = {
@@ -130,7 +133,7 @@ function attachmentFromHistory(value: unknown, index: number): Attachment | unde
   }
 }
 
-export function readAttachmentHistory(content: string): Pick<Prompt, 'text' | 'attachments'> {
+export function readAttachmentHistory(content: string): PromptContent {
   // Hermes persists multipart user turns as text, including its own image notes.
   const header = attachmentHeader.exec(content)
   if (header) {

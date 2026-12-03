@@ -1,12 +1,11 @@
-import { ApiError, useMocks } from '@/api/client'
+import { ApiError } from '@/api/client'
 import { useToolsets } from '@/api/toolsets'
 import { RequestState } from '@/components/request-state'
 import { cn } from '@/lib/utils'
-import { mockupData } from '@/mockup-data'
 
 export function ToolsetsPanel({ query }: { query: string }) {
   const toolsets = useToolsets()
-  const entries = useMocks ? mockupData.toolsets : (toolsets.data ?? [])
+  const entries = toolsets.data ?? []
   const needle = query.trim().toLocaleLowerCase()
   const shown = entries
     .filter(({ name, label, description, tools }) =>

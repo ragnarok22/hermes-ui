@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { readAttachmentPreview } from '@/lib/attachment-previews'
 import { attachmentKind } from '@/lib/chat-attachments'
 import { cn } from '@/lib/utils'
-import type { Attachment } from '@/mockup-data'
+import type { Attachment } from '@/lib/chat-types'
 import { AttachmentIcon } from './attachment-icon'
 
 export function AttachmentPreview({

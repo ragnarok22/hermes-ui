@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { json, request, useMocks } from './client'
+import { json, request } from './client'
 
 export type HermesJob = {
   id: string
@@ -26,7 +26,6 @@ export function useJobs() {
       request<{ jobs: HermesJob[] }>('/api/jobs?include_disabled=true', { signal }).then(
         ({ jobs }) => jobs,
       ),
-    enabled: !useMocks,
     refetchInterval: 20_000,
   })
 }

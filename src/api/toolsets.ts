@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { ApiError, isRecord, request, useMocks } from './client'
+import { ApiError, isRecord, request } from './client'
 
 export type HermesToolset = {
   name: string
@@ -21,7 +21,6 @@ export function useToolsets() {
       if (isRecord(response) && Array.isArray(response.data)) return response.data
       throw new Error('Hermes returned an invalid toolset list.')
     },
-    enabled: !useMocks,
     retry: (count, error) => error instanceof ApiError && error.retryable && count < 2,
   })
 }

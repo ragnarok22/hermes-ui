@@ -1,7 +1,7 @@
 import { ArrowUpRight, RefreshCw } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useLocation, useOutletContext } from 'react-router-dom'
-import { isRecord, useMocks } from '@/api/client'
+import { isRecord } from '@/api/client'
 import { getServerStatus } from '@/api/server-health'
 import { uiVersion, type Release } from '@/api/updates'
 import type { AppLayoutContext } from '@/components/app-layout'
@@ -147,24 +147,22 @@ function VersionDetails({
           {installed ? `Installed: ${installed}` : 'Version not reported'}
         </p>
       </div>
-      {!useMocks && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span role="status">
-            <StatusLabel label={label} tone={update ? 'warning' : 'neutral'} />
-          </span>
-          {update && (
-            <a
-              href={update.url}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`View ${name} release notes for ${update.version}`}
-              className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline underline-offset-2"
-            >
-              Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
-            </a>
-          )}
-        </div>
-      )}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span role="status">
+          <StatusLabel label={label} tone={update ? 'warning' : 'neutral'} />
+        </span>
+        {update && (
+          <a
+            href={update.url}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={`View ${name} release notes for ${update.version}`}
+            className="inline-flex items-center gap-1 rounded-sm font-medium text-foreground underline underline-offset-2"
+          >
+            Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
+          </a>
+        )}
+      </div>
     </li>
   )
 }
@@ -191,9 +189,6 @@ function VersionsAndUpdates({ health, updates }: AppLayoutContext) {
           <h2 id="updates-title" className="text-sm font-semibold">
             Versions and updates
           </h2>
-          {useMocks && (
-            <p className="text-xs text-muted-foreground">Update checks are off in demo mode.</p>
-          )}
           {releases && (
             <p role="status" className="text-xs text-muted-foreground">
               Last checked{' '}
@@ -203,24 +198,22 @@ function VersionsAndUpdates({ health, updates }: AppLayoutContext) {
             </p>
           )}
         </div>
-        {!useMocks && (
-          <Button
-            type="button"
-            variant="outline"
-            className="rounded-full"
-            disabled={updates.isFetching || updates.isPaused}
-            onClick={() => {
-              void updates.refetch()
-              void health.refetch({ cancelRefetch: false })
-            }}
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={cn(updates.isFetching && 'motion-safe:animate-spin')}
-            />
-            {updates.isFetching ? 'Checking…' : 'Check for updates'}
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="outline"
+          className="rounded-full"
+          disabled={updates.isFetching || updates.isPaused}
+          onClick={() => {
+            void updates.refetch()
+            void health.refetch({ cancelRefetch: false })
+          }}
+        >
+          <RefreshCw
+            aria-hidden="true"
+            className={cn(updates.isFetching && 'motion-safe:animate-spin')}
+          />
+          {updates.isFetching ? 'Checking…' : 'Check for updates'}
+        </Button>
       </div>
       <ul role="list" className="divide-y">
         <VersionDetails
@@ -272,17 +265,13 @@ export function DiagnosticsPage() {
           <StatusLabel {...status} />
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          {useMocks ? (
-            <span>Sample checks</span>
-          ) : (
-            query.dataUpdatedAt > 0 && (
-              <span>
-                {query.isError ? 'Last successful check' : 'Last checked'}{' '}
-                <time dateTime={new Date(query.dataUpdatedAt).toISOString()}>
-                  {time.format(query.dataUpdatedAt)}
-                </time>
-              </span>
-            )
+          {query.dataUpdatedAt > 0 && (
+            <span>
+              {query.isError ? 'Last successful check' : 'Last checked'}{' '}
+              <time dateTime={new Date(query.dataUpdatedAt).toISOString()}>
+                {time.format(query.dataUpdatedAt)}
+              </time>
+            </span>
           )}
         </div>
       </div>

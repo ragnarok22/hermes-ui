@@ -8,7 +8,6 @@ import {
   type SetStateAction,
 } from 'react'
 import { useCapabilities } from '@/api/capabilities'
-import { useMocks } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -29,7 +28,7 @@ import {
 import { createId } from '@/lib/id'
 import { cn } from '@/lib/utils'
 import { isReasoningMode, reasoningLabels } from '@/lib/chat-copy'
-import { useDemo } from '@/stores/demo-store'
+import { usePreferences } from '@/stores/preferences'
 import { AttachmentIcon } from './attachment-icon'
 import { AttachmentPreview } from './attachment-preview'
 import { ChatCost } from './chat-cost'
@@ -58,7 +57,7 @@ function useDraftAttachments() {
     const selected = [...attachments]
     const errors: string[] = []
     for (const file of files) {
-      const error = !useMocks && attachmentError(file, selected)
+      const error = attachmentError(file, selected)
       if (error) {
         errors.push(`${file.name}: ${error}`)
         continue
@@ -161,9 +160,9 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null)
   const sending = useRef(false)
   const capabilities = useCapabilities()
-  const reasoning = useMocks || capabilities.data?.features?.reasoning_streaming === true
-  const mode = useDemo((state) => state.mode)
-  const setMode = useDemo((state) => state.setMode)
+  const reasoning = capabilities.data?.features?.reasoning_streaming === true
+  const mode = usePreferences((state) => state.mode)
+  const setMode = usePreferences((state) => state.setMode)
   const dictation = useDictation((words) => {
     setDraft(draft ? draft + ' ' + words : words)
     textarea.current?.focus()
@@ -191,8 +190,7 @@ export function Composer({
         mode: reasoning ? mode : undefined,
         attachments: attachments.map(({ id, name, previewId }) => ({ id, name, previewId })),
       }
-      if (!useMocks && attachments.length > 0)
-        prompt.input = await attachToPrompt(prompt.text, attachments)
+      if (attachments.length > 0) prompt.input = await attachToPrompt(prompt.text, attachments)
       await saveAttachmentPreviews(attachments)
       if (!(await onSend(prompt))) return
       setDraft((current) => (current === draft ? '' : current))
@@ -248,7 +246,7 @@ export function Composer({
         <input
           ref={fileInput}
           type="file"
-          accept={useMocks ? undefined : attachmentAccept}
+          accept={attachmentAccept}
           multiple
           disabled={submitting}
           className="hidden"
@@ -261,7 +259,7 @@ export function Composer({
           size="icon-lg"
           className="rounded-full"
           aria-label="Attach file"
-          title={useMocks ? 'Attach file' : 'Attach PNG, JPEG, or text files'}
+          title="Attach PNG, JPEG, or text files"
           disabled={submitting}
           onClick={() => fileInput.current?.click()}
         >
