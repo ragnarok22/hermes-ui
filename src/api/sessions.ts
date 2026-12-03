@@ -5,8 +5,9 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { json, request } from './client'
-import { readChatHistory, type WireMessage } from '@/lib/chat-history'
+import { ApiError, json, request } from './client.ts'
+import { readChatHistory, type WireMessage } from '../lib/chat-history.ts'
+import { createId } from '../lib/id.ts'
 
 export type HermesSession = {
   id: string
@@ -178,10 +179,20 @@ export function useMessages(id: string) {
 }
 
 export async function createSession(title: string) {
-  const { session } = await request<{ session: HermesSession }>(
-    '/api/sessions',
-    json('POST', { title }),
-  )
+  const create = (title: string) =>
+    request<{ session: HermesSession }>('/api/sessions', json('POST', { title }))
+  const { session } = await create(title).catch((error: unknown) => {
+    // Hermes uses invalid_title for both duplicate titles and validation errors.
+    if (
+      !(error instanceof ApiError) ||
+      error.code !== 'invalid_title' ||
+      !/^Title '.*' is already in use by session /.test(error.message)
+    ) {
+      throw error
+    }
+    const suffix = createId().replaceAll('-', '').slice(-8)
+    return create(`${title.trimEnd()} (${suffix})`)
+  })
   return session
 }
 
