@@ -48,7 +48,7 @@ export default defineConfig(({ mode }) => {
         },
       },
       VitePWA({
-        includeAssets: ['icons/apple-touch-icon.png'],
+        includeAssets: ['favicon.ico', 'icons/favicon-32.png', 'icons/apple-touch-icon.png'],
         manifest: {
           id: './',
           name: 'Hermes UI',
@@ -70,7 +70,7 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           clientsClaim: true,
-          globPatterns: ['**/*.{html,js,css,woff2}'],
+          globPatterns: ['**/*.{html,js,css,woff2,webp}'],
           manifestTransforms: [
             (entries) => ({
               manifest: entries.filter(

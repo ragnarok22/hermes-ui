@@ -12,6 +12,7 @@ import {
   type ConnectionInfo,
   type SetupStatus,
 } from '@/api/setup'
+import hermesLogo from '@/assets/hermes-logo.webp'
 import { RequestState } from '@/components/request-state'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -26,12 +27,7 @@ function SetupFrame({ children, done = false }: { children: ReactNode; done?: bo
     <main className="flex min-h-dvh items-center justify-center bg-background px-5 py-10 text-foreground sm:py-12">
       <div className="flex w-full max-w-[440px] flex-col gap-7">
         <header className="flex flex-col items-center gap-3.5 text-center">
-          <span
-            aria-hidden="true"
-            className="grid size-11 place-items-center rounded-xl bg-primary text-xl font-semibold text-primary-foreground"
-          >
-            H
-          </span>
+          <img src={hermesLogo} alt="" width={44} height={44} className="rounded-xl" />
           <h1 className="text-[26px] font-semibold tracking-tight">
             {done ? 'Connected to Hermes' : 'Connect to Hermes'}
           </h1>

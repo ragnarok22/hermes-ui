@@ -149,3 +149,60 @@
     outline-offset: 2px;
   }
 }
+
+@layer components {
+  .chat-history-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--muted-foreground) 68%, transparent) transparent;
+    scrollbar-gutter: stable;
+  }
+
+  .chat-history-row:hover,
+  .chat-history-row:focus-within,
+  .chat-history-row:has(> .chat-history-action[aria-expanded='true']) {
+    background-color: var(--sidebar-accent);
+  }
+
+  .chat-history-row:has(> a[aria-current='page']) {
+    background-color: color-mix(in oklab, var(--info) 13%, var(--sidebar));
+  }
+
+  .chat-history-row > a[aria-current='page']::before {
+    position: absolute;
+    inset-inline-start: 0;
+    block-size: 0.875rem;
+    inline-size: 2px;
+    border-radius: 2px;
+    background-color: var(--info);
+    content: '';
+  }
+
+  .chat-history-row > a[aria-current='page'] > svg {
+    color: var(--info);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .chat-history-row:not(:hover, :focus-within, :has(> a[aria-current='page']))
+      > .chat-history-action:not([aria-expanded='true'])
+      > svg {
+      opacity: 0;
+    }
+  }
+
+  @media (pointer: coarse) {
+    .chat-history-row > :is(a, .chat-history-action) {
+      min-block-size: 2.75rem;
+    }
+
+    .chat-history-action {
+      min-inline-size: 2.75rem;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .chat-history-row > a[aria-current='page']::before {
+      background-color: Highlight;
+      forced-color-adjust: none;
+    }
+  }
+}

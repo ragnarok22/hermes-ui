@@ -54,7 +54,7 @@ export function SessionActions({ id, title }: { id: string; title: string }) {
         )
       }
       disabled={running}
-      triggerClassName="shrink-0 text-muted-foreground"
+      triggerClassName="chat-history-action size-11 text-muted-foreground focus-visible:-outline-offset-2 md:size-8"
     />
   )
 }

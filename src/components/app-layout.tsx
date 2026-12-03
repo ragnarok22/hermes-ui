@@ -1,7 +1,10 @@
 import {
   Bookmark,
+  ChevronDown,
   Clock,
+  History,
   Menu,
+  MessageSquare,
   Moon,
   PanelLeft,
   Search,
@@ -20,6 +23,7 @@ import {
   useSessions,
   type HermesSession,
 } from '@/api/sessions'
+import hermesLogo from '@/assets/hermes-logo.webp'
 import { RequestState } from '@/components/request-state'
 import { SessionActions } from '@/components/session-actions'
 import { StatusLabel } from '@/components/server-status'
@@ -134,12 +138,7 @@ function Sidebar({
     <div className="flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar px-2 pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))]">
       <div className="flex items-center justify-between px-1.5 pb-2.5 pt-1">
         <Link to="/" onClick={onNavigate} className="flex items-center gap-2.5 rounded-lg">
-          <span
-            aria-hidden="true"
-            className="grid size-7 place-items-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground"
-          >
-            H
-          </span>
+          <img src={hermesLogo} alt="" width={28} height={28} className="shrink-0 rounded-lg" />
           <span className="text-base font-semibold">Hermes</span>
         </Link>
         <Button
@@ -183,58 +182,86 @@ function Sidebar({
 
       <nav
         aria-label="Chat history"
-        className="mt-4 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-0.5"
+        className="mt-4 flex min-h-0 flex-1 flex-col border-t border-sidebar-border"
       >
-        <RequestState
-          loading={head.isLoading}
-          error={head.error}
-          retry={() => void head.refetch()}
-          empty={
-            sessions.length === 0 && !moreRecent
-              ? head.data?.data.length
-                ? 'No recent chats.'
-                : 'No chats yet.'
-              : undefined
-          }
-        />
-        {groups.map(({ id, label }) => {
-          const entries = sessions.filter(({ group }) => group === id)
-          return (
-            entries.length > 0 && (
-              <div key={id}>
-                <h2 className="px-2.5 pb-1.5 pt-3 text-xs font-medium text-muted-foreground">
-                  {label}
-                </h2>
-                {entries.map((session) => (
-                  <div className="flex items-center gap-0.5" key={session.id}>
-                    <NavLink
-                      to={'/c/' + encodeURIComponent(session.id)}
-                      onClick={onNavigate}
-                      className={(props) => cn(activeNav(props), 'min-w-0 flex-1')}
-                      title={session.title}
-                    >
-                      <span className="truncate">{session.title}</span>
-                    </NavLink>
-                    {!useMocks && <SessionActions id={session.id} title={session.title} />}
-                  </div>
-                ))}
-              </div>
-            )
-          )
-        })}
-        {moreRecent && (
-          <div className="px-2.5">
-            <RequestState loading={older.isFetching} error={older.error} retry={loadOlder} />
-            {!older.isFetching && !older.error && (
-              <Button variant="ghost" size="sm" onClick={loadOlder}>
-                Load more recent chats
-              </Button>
-            )}
+        <div
+          aria-hidden="true"
+          className="flex shrink-0 items-center gap-2 px-2.5 pb-1 pt-3 text-xs font-semibold text-muted-foreground"
+        >
+          <History className="size-3.5" />
+          Chat history
+        </div>
+        <div className="chat-history-scroll flex min-h-0 flex-1 scroll-pt-8 flex-col gap-2 overflow-y-auto overscroll-contain pb-1 pr-1">
+          <div className="px-2.5 empty:hidden">
+            <RequestState
+              loading={head.isLoading}
+              error={head.error}
+              retry={() => void head.refetch()}
+              empty={
+                sessions.length === 0 && !moreRecent
+                  ? head.data?.data.length
+                    ? 'No recent chats.'
+                    : 'No chats yet.'
+                  : undefined
+              }
+            />
           </div>
-        )}
+          {groups.map(({ id, label }) => {
+            const entries = sessions.filter(({ group }) => group === id)
+            return (
+              entries.length > 0 && (
+                <div key={id}>
+                  <h2 className="sticky top-0 z-10 flex items-center gap-2 bg-sidebar px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground after:h-px after:flex-1 after:bg-sidebar-border">
+                    {label}
+                  </h2>
+                  <ul role="list" className="space-y-px">
+                    {entries.map((session) => (
+                      <li
+                        className="chat-history-row flex items-center rounded-lg pr-0.5"
+                        key={session.id}
+                      >
+                        <NavLink
+                          end
+                          to={'/c/' + encodeURIComponent(session.id)}
+                          onClick={onNavigate}
+                          className="relative flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-muted-foreground hover:text-sidebar-foreground focus-visible:-outline-offset-2 aria-[current=page]:font-medium aria-[current=page]:text-sidebar-foreground md:min-h-8"
+                          title={session.title}
+                        >
+                          <MessageSquare
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0"
+                            strokeWidth={1.6}
+                          />
+                          <span className="truncate">{session.title}</span>
+                        </NavLink>
+                        {!useMocks && <SessionActions id={session.id} title={session.title} />}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )
+            )
+          })}
+          {moreRecent && (
+            <div className="px-2.5 pt-1">
+              <RequestState loading={older.isFetching} error={older.error} retry={loadOlder} />
+              {!older.isFetching && !older.error && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11 w-full bg-transparent text-xs text-muted-foreground md:min-h-8"
+                  onClick={loadOlder}
+                >
+                  <ChevronDown aria-hidden="true" />
+                  Load more recent chats
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
       </nav>
 
-      <div className="flex items-center gap-1 pt-2 pr-2.5">
+      <div className="mt-1 flex items-center gap-1 border-t border-sidebar-border pt-2 pr-2.5">
         <NavLink
           to="/diagnostics"
           onClick={onNavigate}

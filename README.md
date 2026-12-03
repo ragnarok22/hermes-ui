@@ -1,5 +1,7 @@
 # Hermes UI
 
+<img src="public/icons/hermes-192.png" alt="Hermes mascot" width="96" height="96" />
+
 [![Node.js 24](https://img.shields.io/badge/Node.js-24-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/en/download)
 [![React](https://img.shields.io/badge/React-19-149eca?logo=react&logoColor=white)](https://react.dev/)
 [![Docker](https://img.shields.io/badge/Docker-supported-2496ed?logo=docker&logoColor=white)](INSTALLATION.md#docker)
