@@ -170,44 +170,50 @@ function VersionDetails({
   else if (upToDate) label = 'Up to date'
   else if (checking) label = 'Checking…'
 
+  const status = (
+    <div
+      role="status"
+      className={cn('flex min-w-0 text-muted-foreground', update ? 'text-xs' : 'text-sm')}
+    >
+      <StatusLabel label={label} tone={tone} />
+    </div>
+  )
+
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3">
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <h3 className="text-sm font-medium">{name}</h3>
-        <p className="min-w-0 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
-          {installed && <span className="sr-only">Installed: </span>}
-          {installed || 'Version not reported'}
-        </p>
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-4 py-3">
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <h3 className="text-sm font-medium">{name}</h3>
+          <p className="min-w-0 text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
+            {installed && <span className="sr-only">Installed: </span>}
+            {installed || 'Version not reported'}
+          </p>
+        </div>
+        {update && status}
       </div>
-      {updateDraft && (
-        <Button asChild className="rounded-full px-3">
-          <Link to="/" state={{ draft: updateDraft }} aria-label="Update Hermes UI">
-            <ArrowUp aria-hidden="true" />
-            Update
-          </Link>
-        </Button>
-      )}
-      <div
-        className={cn(
-          'flex min-w-0 gap-x-3 gap-y-1 text-sm text-muted-foreground',
-          updateDraft ? 'col-span-2 flex-wrap items-center' : 'flex-col items-end',
-        )}
-      >
-        <span role="status" className="max-w-full">
-          <StatusLabel label={label} tone={tone} />
-        </span>
-        {update && (
+      {update ? (
+        <div className="flex flex-col items-end gap-1.5">
+          {updateDraft && (
+            <Button asChild className="rounded-full px-3">
+              <Link to="/" state={{ draft: updateDraft }} aria-label="Update Hermes UI">
+                <ArrowUp aria-hidden="true" />
+                Update
+              </Link>
+            </Button>
+          )}
           <a
             href={update.url}
             target="_blank"
             rel="noreferrer"
             aria-label={`View ${name} release notes for ${update.version}`}
-            className="inline-flex items-center gap-1 rounded-sm text-xs font-medium underline underline-offset-2 hover:text-foreground"
+            className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
           >
             Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
           </a>
-        )}
-      </div>
+        </div>
+      ) : (
+        status
+      )}
     </li>
   )
 }
