@@ -3,9 +3,8 @@ import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
-import { configure } from './config.mjs'
+import { configure, loopback } from './config.mjs'
 
-const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
 const requestHeaders = ['Accept', 'Content-Type', 'Idempotency-Key', 'Last-Event-ID', 'X-Hermes-Session-Id', 'X-Hermes-Session-Key']
 
 function isLocalRequest(request, publicOrigin) {
@@ -17,20 +16,19 @@ function isLocalRequest(request, publicOrigin) {
   return loopback.has(url.hostname) && (!origin || origin === url.origin)
 }
 
-async function relay(c, base, path, credential, onlyStatus = false) {
-  const request = c.req.raw
-  const incoming = new URL(request.url)
+function upstreamUrl(base, path, search) {
   const target = new URL(base)
   target.pathname = target.pathname.replace(/\/$/, '') + path
-  target.search = incoming.search
-  const headers = new Headers({ ...credential, 'Accept-Encoding': 'identity' })
-  for (const name of requestHeaders) {
-    const value = request.headers.get(name)
-    if (value) headers.set(name, value)
-  }
+  target.search = search
+  return target
+}
+
+async function relay(c, target, headers, body, onlyStatus = false) {
+  const request = c.req.raw
+  headers.set('Accept-Encoding', 'identity')
   try {
     const response = await fetch(target, {
-      method: request.method, headers, body: request.body, duplex: 'half', signal: request.signal, redirect: 'manual',
+      method: request.method, headers, body, duplex: 'half', signal: request.signal, redirect: 'manual',
     })
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel()
@@ -40,7 +38,7 @@ async function relay(c, base, path, credential, onlyStatus = false) {
       const { running, exit_code } = await response.json()
       return c.json({ running, exit_code }, 200, { 'Cache-Control': 'no-store' })
     }
-    const outgoing = new Headers({ 'Cache-Control': 'no-store' })
+    const outgoing = new Headers({ 'Cache-Control': 'private, no-store' })
     for (const name of ['Content-Type', 'Retry-After', 'Idempotency-Replayed', 'X-Hermes-Session-Key', 'X-Hermes-Session-Id']) {
       const value = response.headers.get(name)
       if (value) outgoing.set(name, value)
@@ -52,25 +50,64 @@ async function relay(c, base, path, credential, onlyStatus = false) {
   }
 }
 
+function dashboardRoutes(app, config) {
+  const send = (c, path, { search = '', payload, onlyStatus = false, memory = false } = {}) => {
+    const dashboard = config.dashboard
+    if (!dashboard || (memory && !dashboard.memoryToken)) {
+      const feature = memory ? 'Memory' : 'The Dashboard connection'
+      return c.json({ error: `${feature} is not configured.` }, 503, { 'Cache-Control': 'no-store' })
+    }
+    const headers = new Headers({ Accept: 'application/json', 'X-Hermes-Session-Token': dashboard.token })
+    if (memory) headers.set('X-Hermes-Memory-Token', dashboard.memoryToken)
+    if (payload) headers.set('Content-Type', 'application/json')
+    return relay(c, upstreamUrl(dashboard.url, path, search), headers, JSON.stringify(payload), onlyStatus)
+  }
+
+  app.get('/hermes/dashboard/memory', (c) => send(c, '/api/plugins/hermes-ui-memory/blocks', { memory: true }))
+  app.get('/hermes/dashboard/api/skills', (c) => send(c, '/api/skills'))
+  app.get('/hermes/dashboard/api/skills/hub/search', (c) => send(c, '/api/skills/hub/search', {
+    search: new URLSearchParams({ q: c.req.query('q') ?? '' }).toString(),
+  }))
+  app.put('/hermes/dashboard/api/skills/toggle', async (c) => {
+    const payload = await c.req.json().catch(() => null)
+    if (typeof payload?.name !== 'string' || !payload.name.trim() || typeof payload.enabled !== 'boolean') {
+      return c.json({ error: 'A skill name and enabled state are required.' }, 400)
+    }
+    return send(c, '/api/skills/toggle', { payload: { name: payload.name, enabled: payload.enabled } })
+  })
+  app.post('/hermes/dashboard/api/skills/hub/install', async (c) => {
+    const payload = await c.req.json().catch(() => null)
+    if (typeof payload?.identifier !== 'string' || !payload.identifier.trim()) {
+      return c.json({ error: 'A skill identifier is required.' }, 400)
+    }
+    return send(c, '/api/skills/hub/install', { payload: { identifier: payload.identifier } })
+  })
+  app.get('/hermes/dashboard/api/actions/:name/status', (c) => {
+    const name = c.req.param('name')
+    if (!/^skills-install-[a-z0-9-]{1,48}-[a-f0-9]{8}$/.test(name)) return c.notFound()
+    return send(c, `/api/actions/${name}/status`, { onlyStatus: true })
+  })
+  app.all('/hermes/dashboard', (c) => c.notFound())
+  app.all('/hermes/dashboard/*', (c) => c.notFound())
+}
+
 function createApp(config) {
   const app = new Hono()
-  app.all('/hermes/*', async (c) => {
-    const request = c.req.raw
-    if (!isLocalRequest(request, config.publicOrigin)) return c.json({ error: 'Origin is not allowed.' }, 403)
+  app.use('/hermes/*', (c, next) => {
+    if (!isLocalRequest(c.req.raw, config.publicOrigin)) return c.json({ error: 'Origin is not allowed.' }, 403)
+    return next()
+  })
+  dashboardRoutes(app, config)
+  app.all('/hermes/*', (c) => {
     if (!config.key) return c.json({ error: 'Hermes is not configured.' }, 503)
-
-    const path = new URL(request.url).pathname.slice('/hermes'.length)
-    if (path.startsWith('/dashboard/')) {
-      if (!config.dashboard) return c.json({ error: 'The optional Hermes Dashboard connection is not configured.' }, 503)
-      const dashboardPath = path.slice('/dashboard'.length)
-      const status = request.method === 'GET' && /^\/api\/actions\/skills-install-[a-z0-9-]+\/status$/.test(dashboardPath)
-      const allowed = status || [
-        'GET /api/skills', 'GET /api/skills/hub/search', 'PUT /api/skills/toggle', 'POST /api/skills/hub/install',
-      ].includes(request.method + ' ' + dashboardPath)
-      if (!allowed) return c.notFound()
-      return relay(c, config.dashboard.url, dashboardPath, { 'X-Hermes-Session-Token': config.dashboard.token }, status)
+    const request = c.req.raw
+    const url = new URL(request.url)
+    const headers = new Headers({ Authorization: `Bearer ${config.key}` })
+    for (const name of requestHeaders) {
+      const value = request.headers.get(name)
+      if (value) headers.set(name, value)
     }
-    return relay(c, config.url, path, { Authorization: `Bearer ${config.key}` })
+    return relay(c, upstreamUrl(config.url, url.pathname.slice('/hermes'.length), url.search), headers, request.body)
   })
 
   const root = fileURLToPath(new URL('../dist/', import.meta.url))

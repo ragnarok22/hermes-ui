@@ -97,9 +97,31 @@ HERMES_DASHBOARD_TOKEN=<dashboard-deployment-session-token>
 
 Hermes UI sends this secret from the server in `X-Hermes-Session-Token`. Confirm the connection with `curl -fsS http://127.0.0.1:8080/hermes/dashboard/api/skills`. If the Dashboard rejects the token, leave both settings unset to use the read-only skills list from the gateway.
 
+## Optional read-only Memory
+
+Run these commands on the Hermes host as the user who runs the Dashboard.
+
+```sh
+mkdir -p ~/.hermes/plugins
+cp -R plugins/hermes-ui-memory ~/.hermes/plugins/
+```
+
+Add `hermes-ui-memory` to `plugins.enabled` in the active profile's `config.yaml` and keep the existing entries. Provide two separate secrets in the Dashboard service environment or the profile's `.env`.
+
+```dotenv
+HERMES_DASHBOARD_SESSION_TOKEN=<dashboard-session-secret>
+HERMES_MEMORY_READ_TOKEN=<separate-memory-read-secret>
+```
+
+Start or restart the Dashboard with `hermes dashboard --host 127.0.0.1 --port 9119 --no-open`. For a named profile, use `hermes --profile <name> dashboard --isolated --host 127.0.0.1 --port 9119 --no-open`. Use the same profile as the gateway, and verify that port 9119 listens on loopback.
+
+Set `HERMES_DASHBOARD_URL=http://127.0.0.1:9119` and `HERMES_DASHBOARD_TOKEN` as described above. Add the separate `HERMES_MEMORY_READ_TOKEN` to the UI environment and restart Hermes UI. The UI and Dashboard both require loopback when Memory is enabled. For Docker on the same Linux host, use the host-network command with `HOST=127.0.0.1`. Open **Memoria** to read both files. To change an entry, ask Hermes in chat.
+
 ## Install on a phone
 
-Serve the production UI at the root of an HTTPS site behind an **authenticated reverse proxy**. Keep the UI backend private and forward the original Host header. Disable response buffering for server-sent events so chat replies stream as they arrive. Set `PUBLIC_ORIGIN=https://your-ui-host.example` on the UI server to match the browser URL. The reverse proxy supplies authentication. `PUBLIC_ORIGIN` only configures the UI server's origin check.
+For access from an authorized phone, keep the UI on loopback and run `tailscale serve --bg http://127.0.0.1:8080` on the UI host. Limit access in your tailnet policy, leave Funnel off for the UI, and set `PUBLIC_ORIGIN` to the HTTPS URL assigned by Serve.
+
+An authenticated reverse proxy can also serve the UI at the root of a private HTTPS site. Forward the original Host header and disable response buffering so chat replies stream as they arrive. Set `PUBLIC_ORIGIN` to match the browser URL. The proxy supplies authentication. `PUBLIC_ORIGIN` only configures the UI server's origin check.
 
 - **Android** — Open the HTTPS URL in Chrome and choose **Install app**, or **Add to Home screen → Install**. [PWA installation guide](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)
 - **iPhone** — Open the HTTPS URL in Safari and choose **Share → Add to Home Screen**. Enable **Open as Web App** if shown. [Apple's Safari guide](https://support.apple.com/guide/iphone/iphea86e5236/ios)

@@ -1,0 +1,9 @@
+{
+  "name": "hermes-ui-memory",
+  "label": "Hermes UI Memory",
+  "description": "Read-only memory endpoint for Hermes UI.",
+  "version": "1.0.0",
+  "tab": { "hidden": true },
+  "entry": "index.js",
+  "api": "plugin-api.py"
+}

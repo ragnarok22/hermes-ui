@@ -3,14 +3,12 @@ import { persist } from 'zustand/middleware'
 import { createId } from '@/lib/id'
 import { useMocks } from '@/api/client'
 import { reasoningModes } from '@/lib/chat-copy'
-import { mockupData, type ApprovalDecision, type Job, type Memory, type MemoryCategory, type Message, type Prompt, type Session } from '@/mockup-data'
+import { mockupData, type ApprovalDecision, type Job, type Message, type Prompt, type Session } from '@/mockup-data'
 
 type DemoState = {
   sessions: Session[]
   skills: typeof mockupData.skills
   jobs: Job[]
-  memories: Memory[]
-  memoryEnabled: boolean
   defaultModel: string
   mode: string
   theme: 'light' | 'dark' | null
@@ -29,11 +27,6 @@ type DemoState = {
   addJob: (name: string) => void
   toggleJob: (id: string, enabled: boolean) => void
   runJob: (id: string) => void
-  setMemoryEnabled: (enabled: boolean) => void
-  addMemory: (text: string, category: MemoryCategory) => void
-  editMemory: (id: string, text: string) => void
-  removeMemory: (id: string) => void
-  restoreMemory: (memory: Memory, index: number) => void
 }
 
 const fixtures = useMocks ? mockupData : undefined
@@ -68,8 +61,6 @@ export const useDemo = create<DemoState>()(persist((set, get) => {
     sessions: fixtures?.sessions ?? [],
     skills: fixtures?.skills ?? [],
     jobs: fixtures?.jobs ?? [],
-    memories: fixtures?.memories ?? [],
-    memoryEnabled: useMocks,
     defaultModel: fixtures?.models[0].id ?? '',
     mode: reasoningModes[0],
     theme: null,
@@ -149,24 +140,10 @@ export const useDemo = create<DemoState>()(persist((set, get) => {
         jobs: state.jobs.map((job) => job.id === id ? { ...job, ...fixtures.successfulJobRun } : job),
       })), fixtures.runDelay)
     },
-    setMemoryEnabled: (memoryEnabled) => set({ memoryEnabled }),
-    addMemory: (text, category) => set((state) => ({
-      memories: [{ id: createId(), text, category, source: 'Añadido por ti · ahora' }, ...state.memories],
-    })),
-    editMemory: (id, text) => set((state) => ({
-      memories: state.memories.map((memory) => memory.id === id ? { ...memory, text, source: 'Editado por ti · ahora' } : memory),
-    })),
-    removeMemory: (id) => set((state) => ({ memories: state.memories.filter((memory) => memory.id !== id) })),
-    restoreMemory: (memory, index) => set((state) => {
-      if (state.memories.some(({ id }) => id === memory.id)) return state
-      const memories = [...state.memories]
-      memories.splice(index, 0, memory)
-      return { memories }
-    }),
   }
 }, {
   name: useMocks ? 'hermes-ui-demo' : 'hermes-ui-preferences',
-  partialize: ({ sessions, skills, jobs, memories, memoryEnabled, defaultModel, mode, theme, sidebarOpen }) => useMocks
-    ? { sessions, skills, jobs, memories, memoryEnabled, defaultModel, mode, theme, sidebarOpen }
+  partialize: ({ sessions, skills, jobs, defaultModel, mode, theme, sidebarOpen }) => useMocks
+    ? { sessions, skills, jobs, defaultModel, mode, theme, sidebarOpen }
     : { mode, theme, sidebarOpen },
 }))
