@@ -77,6 +77,31 @@ function liveModelGroups(catalog?: ModelInventory): ModelGroup[] {
     })
 }
 
+function findCurrentOption(
+  options: ModelOption[],
+  value: string,
+  savedName: string,
+  selected?: ModelSelection,
+  catalog?: ModelInventory,
+) {
+  if (useMocks) return options.find(({ id }) => id === value)
+
+  const preferred =
+    selected ?? (catalog && { model: savedName || catalog.model, provider: catalog.provider })
+  const preferredId = preferred && modelKey(preferred)
+  const current = options.find(({ id }) => id === preferredId)
+  if (current || selected || !savedName) return current
+
+  const matches = options.filter(({ name }) => name === savedName)
+  if (matches.length === 1) return matches[0]
+}
+
+function filterModels(_value: string, search: string, keywords: string[] = []) {
+  const query = search.trim().toLowerCase()
+  const searchable = keywords.join(' ').toLowerCase()
+  return query.split(/\s+/).every((word) => searchable.includes(word)) ? 1 : 0
+}
+
 export const ModelPicker = memo(function ModelPicker({
   value,
   sessionId,
@@ -90,26 +115,19 @@ export const ModelPicker = memo(function ModelPicker({
   const select = useModelSelection((state) => state.select)
   const selectDemo = useDemo((state) => state.selectModel)
   const groups = useMocks ? demoGroups : liveModelGroups(catalog.data)
-  const options = groups.flatMap((group) => group.options)
-  const savedName = sessionId ? value : ''
-  const preferred =
-    selected ??
-    (catalog.data && {
-      model: savedName || catalog.data.model,
-      provider: catalog.data.provider,
-    })
-  const currentId = useMocks ? value : preferred && modelKey(preferred)
-  const savedOptions =
-    !useMocks && !selected && savedName ? options.filter(({ name }) => name === savedName) : []
-  const current =
-    options.find(({ id }) => id === currentId) ??
-    (savedOptions.length === 1 ? savedOptions[0] : undefined)
+  const current = findCurrentOption(
+    groups.flatMap((group) => group.options),
+    value,
+    sessionId ? value : '',
+    selected,
+    catalog.data,
+  )
   const name = current?.name || selected?.model || value || catalog.data?.model || 'Default model'
   const emptyLabel = catalog.isLoading
     ? 'Loading models…'
     : catalog.isError
       ? 'Model catalog unavailable'
-      : options.length
+      : groups.length
         ? 'No matching models'
         : 'No models available'
 
@@ -152,7 +170,7 @@ export const ModelPicker = memo(function ModelPicker({
         aria-label="Choose a model"
         className="max-h-(--radix-popover-content-available-height) w-[min(23rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl p-0"
       >
-        <Command label="Search models or providers" defaultValue={current?.id}>
+        <Command label="Search models or providers" filter={filterModels}>
           <CommandInput placeholder="Search models or providers…" />
           <CommandList label="Models" className="max-h-88 overscroll-contain">
             <CommandEmpty>{emptyLabel}</CommandEmpty>
@@ -162,7 +180,7 @@ export const ModelPicker = memo(function ModelPicker({
                   <CommandItem
                     key={model.id}
                     value={model.id}
-                    keywords={[model.name, group.label]}
+                    keywords={[model.name, group.label, group.id]}
                     data-current={model.id === current?.id ? '' : undefined}
                     className="min-h-11 cursor-pointer justify-between gap-2.5 data-current:font-semibold sm:min-h-8"
                     onSelect={() => {
