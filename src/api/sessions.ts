@@ -10,6 +10,7 @@ export type HermesSession = {
   preview?: string | null
   started_at: number
   last_active?: number | null
+  estimated_cost_usd?: number | null
 }
 
 type WireMessage = {

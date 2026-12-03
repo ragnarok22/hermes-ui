@@ -3,8 +3,16 @@ import { request, useMocks } from './client'
 
 export type ModelSelection = { model: string; provider: string }
 
+export type ModelPricing = { input?: string; output?: string; cache?: string | null; free?: boolean }
+
 type ModelInventory = ModelSelection & {
-  providers: Array<{ slug: string; name: string; models: string[] }>
+  providers: Array<{
+    slug: string
+    name: string
+    models: string[]
+    pricing?: Record<string, ModelPricing>
+    pricing_pending?: boolean
+  }>
 }
 
 export function modelKey({ model, provider }: ModelSelection) {

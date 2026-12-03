@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useMocks } from '@/api/client'
 import { dashboardSkillsKey, installSkill, installedSkillsKey, toggleSkill, useDashboardSkills, useSkillCatalog, useSkills } from '@/api/skills'
 import { RequestState } from '@/components/request-state'
+import { ToolsetsPanel } from '@/components/toolsets-panel'
 import { suggestions } from '@/lib/chat-copy'
 import { Link } from 'react-router-dom'
 import { PageContent, SearchField } from '@/components/page-content'
@@ -12,6 +13,8 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import type { Skill } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
+
+const tabClass = 'rounded-full px-4 py-1.5 text-sm font-medium data-[state=active]:bg-background data-[state=active]:shadow-sm'
 
 function SkillCard({ skill, available, busy, onChange }: {
   skill: Skill; available: boolean; busy: boolean; onChange: (enabled: boolean) => void
@@ -46,6 +49,7 @@ export function SkillsPage() {
   const [tab, setTab] = useState('installed')
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
+  const [toolQuery, setToolQuery] = useState('')
   const installed = useSkills()
   const dashboard = useDashboardSkills()
   const catalog = useSkillCatalog(search, tab === 'explore' && dashboard.isSuccess)
@@ -93,11 +97,14 @@ export function SkillsPage() {
       }>
       <Tabs.Root value={tab} onValueChange={setTab} className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Tabs.List aria-label="Skill catalog" className="flex gap-1 rounded-full bg-muted p-1">
-            <Tabs.Trigger value="installed" className="rounded-full px-4 py-1.5 text-sm font-medium data-[state=active]:bg-background data-[state=active]:shadow-sm">Installed · {installedCount}</Tabs.Trigger>
-            <Tabs.Trigger value="explore" className="rounded-full px-4 py-1.5 text-sm font-medium data-[state=active]:bg-background data-[state=active]:shadow-sm">Explore</Tabs.Trigger>
+          <Tabs.List aria-label="Skills and tools" className="flex flex-wrap gap-1 rounded-full bg-muted p-1">
+            <Tabs.Trigger value="installed" className={tabClass}>Installed · {installedCount}</Tabs.Trigger>
+            <Tabs.Trigger value="explore" className={tabClass}>Explore</Tabs.Trigger>
+            <Tabs.Trigger value="tools" className={tabClass}>Tools</Tabs.Trigger>
           </Tabs.List>
-          <SearchField label="Search skills" placeholder="Search skills" query={query} onChange={setQuery} />
+          {tab === 'tools'
+            ? <SearchField label="Search tools" placeholder="Search tools" query={toolQuery} onChange={setToolQuery} />
+            : <SearchField label="Search skills" placeholder="Search skills" query={query} onChange={setQuery} />}
         </div>
         {(['installed', 'explore'] as const).map((tab) => {
           const entries = shown.filter(({ installed }) => installed === (tab === 'installed'))
@@ -117,6 +124,7 @@ export function SkillsPage() {
             </Tabs.Content>
           )
         })}
+        <Tabs.Content value="tools"><ToolsetsPanel query={toolQuery} /></Tabs.Content>
       </Tabs.Root>
     </PageContent>
   )

@@ -97,7 +97,17 @@ function ShareChat({ session }: { session: Session }) {
   )
 }
 
-function ChatThread({ session }: { session: Session }) {
+const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 })
+
+function ChatCost({ estimate }: { estimate?: number | null }) {
+  const hasEstimate = typeof estimate === 'number' && Number.isFinite(estimate) && estimate >= 0
+  const amount = hasEstimate ? (estimate > 0 && estimate < 0.0001 ? '<' + usd.format(0.0001) : usd.format(estimate)) : undefined
+  return <p className="mt-2 text-center text-xs tabular-nums text-muted-foreground" role="status">
+    {amount ? <>Estimated chat cost · {amount} USD</> : 'Estimated chat cost unavailable'}
+  </p>
+}
+
+function ChatThread({ session, estimatedCost }: { session: Session; estimatedCost?: number | null }) {
   const [draft, setDraft] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
   const shouldFollow = useRef(true)
@@ -162,6 +172,7 @@ function ChatThread({ session }: { session: Session }) {
           <Composer draft={draft} setDraft={setDraft} busy={busy} stopping={turn?.stopping} onSend={submit}
             onStop={() => { if (useMocks) stop(session.id); else void runs.stop(session.id) }} />
           {useMocks && <p className="mt-2 text-center text-xs text-muted-foreground">Demo mode · simulated messages and actions</p>}
+          {!useMocks && (session.messages.length > 0 || estimatedCost != null) && <ChatCost estimate={estimatedCost} />}
         </div>
       </div>
     </>
@@ -177,11 +188,11 @@ export function Conversation() {
 function LiveConversation({ id }: { id: string }) {
   const session = useSession(id)
   const messages = useMessages(id)
-  const error = session.error ?? messages.error
+  const error = (session.data ? undefined : session.error) ?? messages.error
   if (session.isLoading || messages.isLoading || error) return <><TopBar /><div className="mx-auto w-full max-w-[760px] px-4">
     <RequestState loading={!error} error={error} retry={() => { void session.refetch(); void messages.refetch() }} />
   </div></>
   if (!session.data) return <EmptyPage title="Chat not found" />
   const view: Session = { id, title: session.data.title || 'Conversation', model: session.data.model ?? '', group: 'recent', messages: messages.data ?? [] }
-  return <ChatThread key={id} session={view} />
+  return <ChatThread key={id} session={view} estimatedCost={session.data.estimated_cost_usd} />
 }
