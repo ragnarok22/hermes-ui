@@ -2,7 +2,25 @@
   "name": "hermes-ui",
   "private": true,
   "version": "0.1.1",
+  "description": "A self-hosted web interface for Hermes Agent.",
+  "keywords": [
+    "hermes-agent",
+    "self-hosted",
+    "chat",
+    "pwa"
+  ],
+  "homepage": "https://github.com/ragnarok22/hermes-ui#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ragnarok22/hermes-ui.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ragnarok22/hermes-ui/issues"
+  },
   "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "node server/index.mjs --dev",
     "build": "tsc -b && vite build",
