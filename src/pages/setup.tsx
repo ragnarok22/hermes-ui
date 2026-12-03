@@ -136,6 +136,58 @@ function SetupAddress({
   )
 }
 
+function SetupKey({
+  value,
+  visible,
+  error,
+  onChange,
+  onToggleVisibility,
+}: {
+  value: string
+  visible: boolean
+  error: string
+  onChange: (value: string) => void
+  onToggleVisibility: () => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor="hermes-key" className="text-sm font-medium">
+        API key
+      </label>
+      <div className={cn(fieldBox(Boolean(error)), 'pl-3.5 pr-1.5')}>
+        <KeyRound aria-hidden="true" size={18} className="shrink-0 text-muted-foreground" />
+        <input
+          id="hermes-key"
+          type={visible ? 'text' : 'password'}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Enter your API_SERVER_KEY"
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? 'hermes-key-error' : 'hermes-key-help'}
+          className="min-w-0 flex-1 bg-transparent font-mono outline-none placeholder:text-muted-foreground"
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={visible ? 'Hide API key' : 'Show API key'}
+          onClick={onToggleVisibility}
+          className="shrink-0 rounded-[10px] text-muted-foreground"
+        >
+          {visible ? <EyeOff /> : <Eye />}
+        </Button>
+      </div>
+      {error && <FieldError id="hermes-key-error">{error}</FieldError>}
+      <p id="hermes-key-help" className="text-[13px] leading-normal text-muted-foreground">
+        Find <code className="rounded bg-muted px-1 font-mono text-foreground">API_SERVER_KEY</code>{' '}
+        in the <code>.env</code> file for your Hermes profile.
+      </p>
+    </div>
+  )
+}
+
 function SetupProgress({
   step,
   url,
@@ -322,47 +374,16 @@ function SetupForm({
           )}
 
           {setup.needsKey && (
-            <div className="flex flex-col gap-2">
-              <label htmlFor="hermes-key" className="text-sm font-medium">
-                API key
-              </label>
-              <div className={cn(fieldBox(Boolean(keyError)), 'pl-3.5 pr-1.5')}>
-                <KeyRound aria-hidden="true" size={18} className="shrink-0 text-muted-foreground" />
-                <input
-                  id="hermes-key"
-                  type={showKey ? 'text' : 'password'}
-                  value={key}
-                  onChange={(event) => {
-                    setKey(event.target.value)
-                    setKeyError('')
-                  }}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="Enter your API_SERVER_KEY"
-                  aria-invalid={Boolean(keyError)}
-                  aria-describedby={keyError ? 'hermes-key-error' : 'hermes-key-help'}
-                  className="min-w-0 flex-1 bg-transparent font-mono outline-none placeholder:text-muted-foreground"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={showKey ? 'Hide API key' : 'Show API key'}
-                  onClick={() => setShowKey(!showKey)}
-                  className="shrink-0 rounded-[10px] text-muted-foreground"
-                >
-                  {showKey ? <EyeOff /> : <Eye />}
-                </Button>
-              </div>
-              {keyError && <FieldError id="hermes-key-error">{keyError}</FieldError>}
-              <p id="hermes-key-help" className="text-[13px] leading-normal text-muted-foreground">
-                Find{' '}
-                <code className="rounded bg-muted px-1 font-mono text-foreground">
-                  API_SERVER_KEY
-                </code>{' '}
-                in the <code>.env</code> file for your Hermes profile.
-              </p>
-            </div>
+            <SetupKey
+              value={key}
+              visible={showKey}
+              error={keyError}
+              onChange={(value) => {
+                setKey(value)
+                setKeyError('')
+              }}
+              onToggleVisibility={() => setShowKey(!showKey)}
+            />
           )}
 
           <div className="grid gap-3">

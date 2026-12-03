@@ -57,21 +57,28 @@ function TaskError({ job }: { job: HermesJob }) {
   )
 }
 
-function TaskSummary({ job }: { job: HermesJob }) {
+function TaskSchedule({ job }: { job: HermesJob }) {
   const timing = typeof job.schedule === 'string' ? { display: job.schedule } : job.schedule
   const schedule = job.schedule_display || timing?.display || timing?.expr
+
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+      {schedule}
+      {timing?.expr && timing.expr !== schedule && (
+        <code className="rounded-md bg-muted px-1.5 text-xs text-foreground">{timing.expr}</code>
+      )}
+      {job.timezone && <span className="rounded-md bg-muted px-1.5 text-xs">{job.timezone}</span>}
+    </div>
+  )
+}
+
+function TaskSummary({ job }: { job: HermesJob }) {
   const skills = job.skills ?? (job.skill ? [job.skill] : [])
 
   return (
     <div className="min-w-0 flex-[1_1_245px]">
       <h3 className="text-[15px] font-medium [overflow-wrap:anywhere]">{job.name}</h3>
-      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
-        {schedule}
-        {timing?.expr && timing.expr !== schedule && (
-          <code className="rounded-md bg-muted px-1.5 text-xs text-foreground">{timing.expr}</code>
-        )}
-        {job.timezone && <span className="rounded-md bg-muted px-1.5 text-xs">{job.timezone}</span>}
-      </div>
+      <TaskSchedule job={job} />
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
         {job.deliver && (
           <span className="inline-flex min-w-0 items-start gap-1.5">
