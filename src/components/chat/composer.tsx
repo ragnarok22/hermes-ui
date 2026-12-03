@@ -14,6 +14,7 @@ import { useDictation } from './dictation'
 type Props = {
   hero?: boolean
   busy?: boolean
+  blocked?: boolean
   stopping?: boolean
   draft: string
   setDraft: Dispatch<SetStateAction<string>>
@@ -21,7 +22,7 @@ type Props = {
   onStop?: () => void
 }
 
-export function Composer({ hero, busy, stopping, draft, setDraft, onSend, onStop }: Props) {
+export function Composer({ hero, busy, blocked, stopping, draft, setDraft, onSend, onStop }: Props) {
   const [attachments, setAttachments] = useState<Attachment[]>([])
   const textarea = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -42,7 +43,7 @@ export function Composer({ hero, busy, stopping, draft, setDraft, onSend, onStop
     input.style.height = Math.min(input.scrollHeight, 180) + 'px'
   }, [draft])
 
-  const canSend = !busy && (draft.trim().length > 0 || attachments.length > 0)
+  const canSend = !busy && !blocked && (draft.trim().length > 0 || attachments.length > 0)
 
   async function send() {
     if (!canSend || sending.current) return
