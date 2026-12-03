@@ -175,7 +175,22 @@ const memory = {
 
 
 export const mockupData = {
-  profile: { name: 'Reinier', workspace: 'homelab', status: 'online' },
+  profile: { name: 'Reinier' },
+  health: {
+    status: 'degraded',
+    gateway_state: 'running',
+    readiness: {
+      checks: {
+        gateway: { status: 'ok', state: 'running', connected_platforms: 1, platforms: 1 },
+        config: { status: 'ok', detail: 'using defaults' },
+        state_db: { status: 'ok' },
+        session_store: { status: 'ok' },
+        model: { status: 'ok' },
+        disk: { status: 'degraded', used_percent: 92.5, free_bytes: 8_053_063_680 },
+        background_queues: { status: 'ok', active_api_runs: 2, process_completions: 0, active_delegations: 1 },
+      },
+    },
+  },
   models,
   sessions,
   suggestions,
