@@ -5,9 +5,11 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
-concurrency:
-  group: release
-  queue: max
+concurrency: release
+
+defaults:
+  run:
+    shell: bash
 
 permissions:
   contents: write

@@ -1,10 +1,10 @@
 # Install Hermes UI
 
-Use a recent [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart) installation with a configured model provider for live use. The recommended install uses [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2.24 or later. For development or a local build, see [Node.js](#nodejs). To try the interface without an agent, skip to [Demo mode](#demo-mode).
+Use a recent [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart) installation with a configured model provider for live use. The recommended install uses [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2.24.4 or later. For development or a local build, see [Node.js](#nodejs). To try the interface without an agent, skip to [Demo mode](#demo-mode).
 
 ## When Hermes installs the UI
 
-1. Configure Hermes UI for the active Hermes profile. Install the published [Docker image](#docker) when Docker Compose is available, or use the [Node.js setup](#nodejs).
+1. Configure Hermes UI for the active Hermes profile. Use the published [Docker image](#docker) when Docker Compose can reach the gateway, or use the [Node.js setup](#nodejs).
 2. Reuse the existing gateway and API key when available, preserve the profile's configuration, keep services on loopback, and keep credentials out of chat and logs.
 3. If restarting the gateway would interrupt the current conversation, tell the user how to resume before restarting it.
 4. [Verify that the UI can reach the gateway](#verify-and-use-the-ui), then give the user the local URL and show them how to start a chat, browse skills, and manage scheduled tasks.
@@ -29,7 +29,7 @@ The [Hermes API reference](https://hermes-agent.nousresearch.com/docs/user-guide
 
 ## Docker
 
-The published image supports Linux on x86-64 and ARM64. If the gateway runs on the same Linux host and listens on loopback, use the default Compose file. It uses [host networking](https://docs.docker.com/engine/network/drivers/host/) so the UI can reach the gateway and listen only on `127.0.0.1`. For a gateway at a private address reachable from the container, see [Private bridge network](#private-bridge-network) before starting the UI.
+The published image supports Linux on x86-64 and ARM64. If the gateway runs on the same Linux host and listens on loopback, use the default Compose file. It uses [host networking](https://docs.docker.com/engine/network/drivers/host/) so the UI can reach the gateway and listen only on `127.0.0.1`. For a gateway at a private address reachable from the container, see [Private bridge network](#private-bridge-network) before starting the UI. If no release is available yet, use [Node.js](#nodejs).
 
 1. Download `compose.yaml` from the [latest release](https://github.com/ragnarok22/hermes-ui/releases/latest) into an empty directory, or run:
 
@@ -49,6 +49,8 @@ The published image supports Linux on x86-64 and ARM64. If the gateway runs on t
 3. Open the private link. Enter the gateway's base URL without `/v1` (normally `http://127.0.0.1:8642` with host networking) and its `API_SERVER_KEY`. Then open [http://127.0.0.1:8080](http://127.0.0.1:8080) and [verify the connection](#verify-and-use-the-ui).
 
 The setup link works until setup succeeds or the container restarts. Keep it private. Compose stores the connection in the `hermes-ui-config` volume, which is reused when the container is replaced. For an unattended install, put `HERMES_URL` and `HERMES_API_KEY` in a private `.env.docker` next to `compose.yaml`; Compose also reads other server settings from that file. Use `docker compose stop` and `docker compose start` to stop and resume the service.
+
+If you previously installed with `docker run`, stop the old container before starting Compose. Compose reuses its `hermes-ui-config` volume.
 
 ### Private bridge network
 
@@ -91,6 +93,10 @@ docker compose pull && docker compose up -d
 The default `stable` tag tracks the latest stable image. To pin a specific release, set `HERMES_UI_TAG` in the Compose project's `.env` to a published tag such as `v1.2.3`. To upgrade a pinned install, change that tag before running the update command. The `hermes-ui-config` volume retains the gateway connection.
 
 For new-version notifications, select **Watch → Custom → Releases** on the [GitHub repository](https://github.com/ragnarok22/hermes-ui). Releases are announced after their Docker images are publicly accessible.
+
+### Publish a release
+
+Maintainers push a new stable tag in the form `vX.Y.Z` from a commit containing the release workflow. The workflow publishes the versioned image and `stable` on GHCR, checks anonymous access, then publishes the GitHub Release with generated notes and `compose.yaml` attached. GitHub creates the package as private on its first push: make the package public in its settings, then rerun the failed workflow.
 
 ## Node.js
 
