@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, CircleHelp, X } from 'lucide-react'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { jobsKey, saveJob, useJobDeliveryTargets, type HermesJob, type JobFields } from '@/api/jobs'
 import { modelKey, useModels } from '@/api/models'
 import { useSkills } from '@/api/skills'
@@ -83,6 +83,7 @@ export function TaskEditor({
 }) {
   const [initial] = useState(() => readFields(job))
   const [draft, setDraft] = useState(initial)
+  const dialogRef = useRef<HTMLDivElement>(null)
   const scheduleId = useId()
   const scriptModeId = useId()
   const targets = useJobDeliveryTargets()
@@ -200,224 +201,234 @@ export function TaskEditor({
       }}
     >
       <DialogContent
-        className="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto p-5 sm:max-w-lg sm:p-6"
+        ref={dialogRef}
+        className="p-0 sm:max-w-lg"
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           trigger?.focus()
         }}
       >
-        <header className="pr-7">
-          <DialogTitle className="text-xl font-semibold">
-            {job ? 'Edit task' : 'New task'}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            Set when Hermes runs, what it does, and where the result goes.
-          </DialogDescription>
-        </header>
-        <form
-          className="grid gap-4"
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (canSave) submit.mutate(changes)
-          }}
-        >
-          <fieldset disabled={submit.isPending} className="grid min-w-0 gap-4">
-            <label className="grid gap-1.5 font-medium">
-              Name
-              <input
-                className={fieldClass}
-                required
-                maxLength={200}
-                placeholder="Morning briefing"
-                value={draft.name}
-                onChange={(event) => set('name', event.target.value)}
-              />
-            </label>
-            <div className="grid items-end gap-3 sm:grid-cols-2">
-              <div className="grid min-w-0 gap-1 font-medium">
-                <div className="flex items-center gap-1">
-                  <label htmlFor={scheduleId}>Schedule</label>
-                  <FieldHelp label="Schedule examples">
-                    Try “weekdays at 9am”, “in 30m”, or a cron expression.
-                  </FieldHelp>
-                </div>
+        <div className="grid max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto p-5 sm:p-6">
+          <header className="pr-7">
+            <DialogTitle className="text-xl font-semibold">
+              {job ? 'Edit task' : 'New task'}
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              Set when Hermes runs, what it does, and where the result goes.
+            </DialogDescription>
+          </header>
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (canSave) submit.mutate(changes)
+            }}
+          >
+            <fieldset disabled={submit.isPending} className="grid min-w-0 gap-4">
+              <label className="grid gap-1.5 font-medium">
+                Name
                 <input
-                  id={scheduleId}
                   className={fieldClass}
                   required
-                  placeholder="weekdays at 9am"
-                  value={draft.schedule}
-                  onChange={(event) => set('schedule', event.target.value)}
-                />
-              </div>
-              <div className="grid min-w-0 gap-1.5 font-medium">
-                <span>Time zone</span>
-                <TaskTimezone value={draft.timezone} onSelect={(zone) => set('timezone', zone)} />
-              </div>
-            </div>
-            {scriptOnly ? (
-              <label className="grid gap-1.5 font-medium">
-                Script file
-                <input
-                  className={fieldClass}
-                  required={!initial.no_agent}
-                  readOnly={!advanced}
-                  placeholder="report.sh"
-                  value={draft.script ?? ''}
-                  onChange={(event) => set('script', event.target.value)}
+                  maxLength={200}
+                  placeholder="Morning briefing"
+                  value={draft.name}
+                  onChange={(event) => set('name', event.target.value)}
                 />
               </label>
-            ) : (
-              <label className="grid gap-1.5 font-medium">
-                Instructions
-                <textarea
-                  className={cn(fieldClass, 'min-h-20 resize-y')}
-                  maxLength={5000}
-                  placeholder="What should Hermes do?"
-                  value={draft.prompt}
-                  onChange={(event) => set('prompt', event.target.value)}
-                />
-              </label>
-            )}
-            <div className={cn('grid items-start gap-3', !scriptOnly && 'sm:grid-cols-2')}>
-              {!scriptOnly && (
-                <div className="grid min-w-0 gap-1.5">
-                  <span className="flex min-h-6 items-center font-medium">Skills</span>
-                  <TaskPicker
-                    label="Skills"
-                    placeholder="Add skills"
-                    options={skillOptions}
-                    onSelect={(value) =>
-                      set('skills', [...new Set([...skills, ...skillsFromText(value)])])
-                    }
-                    allowCustom
-                  />
-                  {skills.length > 0 && (
-                    <ul
-                      aria-label="Selected skills in load order"
-                      className="flex flex-wrap gap-1.5"
-                    >
-                      {skills.map((skill) => (
-                        <li
-                          key={skill}
-                          className="flex min-w-0 max-w-full items-center rounded-md bg-muted pl-2 text-xs"
-                        >
-                          <span className="truncate" title={skill}>
-                            {skill}
-                          </span>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`Remove ${skill}`}
-                            className="hover:bg-background/70"
-                            onClick={() =>
-                              set(
-                                'skills',
-                                skills.filter((name) => name !== skill),
-                              )
-                            }
-                          >
-                            <X aria-hidden="true" className="size-3" />
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-              <div className="grid min-w-0 gap-1.5 font-medium">
-                <div className="flex min-h-6 items-center gap-1">
-                  <span>Deliver to</span>
-                  {!advanced && !targets.isLoading && (
-                    <FieldHelp label="Delivery options">
-                      Connect the Hermes Dashboard to choose a configured channel.
+              <div className="grid items-end gap-3 sm:grid-cols-2">
+                <div className="grid min-w-0 gap-1 font-medium">
+                  <div className="flex items-center gap-1">
+                    <label htmlFor={scheduleId}>Schedule</label>
+                    <FieldHelp label="Schedule examples">
+                      Try “weekdays at 9am”, “in 30m”, or a cron expression.
                     </FieldHelp>
-                  )}
+                  </div>
+                  <input
+                    id={scheduleId}
+                    className={fieldClass}
+                    required
+                    placeholder="weekdays at 9am"
+                    value={draft.schedule}
+                    onChange={(event) => set('schedule', event.target.value)}
+                  />
                 </div>
-                <TaskPicker
-                  label="Deliver to"
-                  value={deliver}
-                  options={deliveryOptions}
-                  onSelect={(target) => set('deliver', target)}
-                />
-                {invalidScriptDelivery && (
-                  <p role="alert" className="text-xs font-normal text-destructive">
-                    Choose Local only or a messaging channel.
-                  </p>
-                )}
+                <div className="grid min-w-0 gap-1.5 font-medium">
+                  <span>Time zone</span>
+                  <TaskTimezone
+                    value={draft.timezone}
+                    onSelect={(zone) => set('timezone', zone)}
+                    container={dialogRef}
+                  />
+                </div>
               </div>
-            </div>
-            {(advanced || selectedModel) && (
-              <details
-                className="group border-t pt-2"
-                open={Boolean(initial.no_agent || initial.model) || undefined}
-              >
-                <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-md py-1.5 text-sm text-muted-foreground focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                  <ChevronRight aria-hidden="true" className="size-4 group-open:rotate-90" />
-                  Advanced
-                </summary>
-                <div className="mt-2 grid gap-3">
-                  {advanced && (
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-1">
-                        <label htmlFor={scriptModeId} className="font-medium">
-                          Script only
-                        </label>
-                        <FieldHelp label="Script-only tasks">
-                          Use a file from this profile’s scripts directory. No model is called.
-                        </FieldHelp>
-                      </div>
-                      <Switch
-                        id={scriptModeId}
-                        checked={scriptOnly}
-                        onCheckedChange={(checked) => set('no_agent', checked)}
-                      />
-                    </div>
-                  )}
-                  {!scriptOnly && (
-                    <div className="grid min-w-0 gap-1.5 font-medium">
-                      <span>Model</span>
-                      {advanced ? (
-                        <TaskPicker
-                          label="Model"
-                          value={currentModel}
-                          options={modelOptions}
-                          onSelect={(value) => {
-                            const [provider, model] = JSON.parse(value || '[null,null]') as [
-                              string | null,
-                              string | null,
-                            ]
-                            setDraft((current) => ({ ...current, model, provider }))
-                          }}
-                        />
-                      ) : (
-                        <p className="font-normal wrap-anywhere text-muted-foreground">
-                          {selectedModel}
-                        </p>
-                      )}
-                    </div>
+              {scriptOnly ? (
+                <label className="grid gap-1.5 font-medium">
+                  Script file
+                  <input
+                    className={fieldClass}
+                    required={!initial.no_agent}
+                    readOnly={!advanced}
+                    placeholder="report.sh"
+                    value={draft.script ?? ''}
+                    onChange={(event) => set('script', event.target.value)}
+                  />
+                </label>
+              ) : (
+                <label className="grid gap-1.5 font-medium">
+                  Instructions
+                  <textarea
+                    className={cn(fieldClass, 'min-h-20 resize-y')}
+                    maxLength={5000}
+                    placeholder="What should Hermes do?"
+                    value={draft.prompt}
+                    onChange={(event) => set('prompt', event.target.value)}
+                  />
+                </label>
+              )}
+              <div className={cn('grid items-start gap-3', !scriptOnly && 'sm:grid-cols-2')}>
+                {!scriptOnly && (
+                  <div className="grid min-w-0 gap-1.5">
+                    <span className="flex min-h-6 items-center font-medium">Skills</span>
+                    <TaskPicker
+                      label="Skills"
+                      container={dialogRef}
+                      placeholder="Add skills"
+                      options={skillOptions}
+                      onSelect={(value) =>
+                        set('skills', [...new Set([...skills, ...skillsFromText(value)])])
+                      }
+                      allowCustom
+                    />
+                    {skills.length > 0 && (
+                      <ul
+                        aria-label="Selected skills in load order"
+                        className="flex flex-wrap gap-1.5"
+                      >
+                        {skills.map((skill) => (
+                          <li
+                            key={skill}
+                            className="flex min-w-0 max-w-full items-center rounded-md bg-muted pl-2 text-xs"
+                          >
+                            <span className="truncate" title={skill}>
+                              {skill}
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon-xs"
+                              aria-label={`Remove ${skill}`}
+                              className="hover:bg-background/70"
+                              onClick={() =>
+                                set(
+                                  'skills',
+                                  skills.filter((name) => name !== skill),
+                                )
+                              }
+                            >
+                              <X aria-hidden="true" className="size-3" />
+                            </Button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+                <div className="grid min-w-0 gap-1.5 font-medium">
+                  <div className="flex min-h-6 items-center gap-1">
+                    <span>Deliver to</span>
+                    {!advanced && !targets.isLoading && (
+                      <FieldHelp label="Delivery options">
+                        Connect the Hermes Dashboard to choose a configured channel.
+                      </FieldHelp>
+                    )}
+                  </div>
+                  <TaskPicker
+                    label="Deliver to"
+                    container={dialogRef}
+                    value={deliver}
+                    options={deliveryOptions}
+                    onSelect={(target) => set('deliver', target)}
+                  />
+                  {invalidScriptDelivery && (
+                    <p role="alert" className="text-xs font-normal text-destructive">
+                      Choose Local only or a messaging channel.
+                    </p>
                   )}
                 </div>
-              </details>
-            )}
-          </fieldset>
-          <RequestState error={submit.error} />
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              className="rounded-full"
-              disabled={submit.isPending}
-              onClick={onClose}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" className="rounded-full" disabled={!canSave}>
-              {job ? 'Save changes' : 'Create task'}
-            </Button>
-          </div>
-        </form>
+              </div>
+              {(advanced || selectedModel) && (
+                <details
+                  className="group border-t pt-2"
+                  open={Boolean(initial.no_agent || initial.model) || undefined}
+                >
+                  <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-md py-1.5 text-sm text-muted-foreground focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                    <ChevronRight aria-hidden="true" className="size-4 group-open:rotate-90" />
+                    Advanced
+                  </summary>
+                  <div className="mt-2 grid gap-3">
+                    {advanced && (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-1">
+                          <label htmlFor={scriptModeId} className="font-medium">
+                            Script only
+                          </label>
+                          <FieldHelp label="Script-only tasks">
+                            Use a file from this profile’s scripts directory. No model is called.
+                          </FieldHelp>
+                        </div>
+                        <Switch
+                          id={scriptModeId}
+                          checked={scriptOnly}
+                          onCheckedChange={(checked) => set('no_agent', checked)}
+                        />
+                      </div>
+                    )}
+                    {!scriptOnly && (
+                      <div className="grid min-w-0 gap-1.5 font-medium">
+                        <span>Model</span>
+                        {advanced ? (
+                          <TaskPicker
+                            label="Model"
+                            container={dialogRef}
+                            value={currentModel}
+                            options={modelOptions}
+                            onSelect={(value) => {
+                              const [provider, model] = JSON.parse(value || '[null,null]') as [
+                                string | null,
+                                string | null,
+                              ]
+                              setDraft((current) => ({ ...current, model, provider }))
+                            }}
+                          />
+                        ) : (
+                          <p className="font-normal wrap-anywhere text-muted-foreground">
+                            {selectedModel}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </details>
+              )}
+            </fieldset>
+            <RequestState error={submit.error} />
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                className="rounded-full"
+                disabled={submit.isPending}
+                onClick={onClose}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" className="rounded-full" disabled={!canSave}>
+                {job ? 'Save changes' : 'Create task'}
+              </Button>
+            </div>
+          </form>
+        </div>
       </DialogContent>
     </Dialog>
   )

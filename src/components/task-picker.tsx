@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type RefObject } from 'react'
 import {
   Combobox,
   ComboboxContent,
@@ -17,6 +17,7 @@ export function TaskPicker({
   options,
   onSelect,
   allowCustom = false,
+  container,
 }: {
   label: string
   value?: string
@@ -24,6 +25,7 @@ export function TaskPicker({
   options: Option[]
   onSelect: (value: string) => void
   allowCustom?: boolean
+  container: RefObject<HTMLElement | null>
 }) {
   const [search, setSearch] = useState('')
   const selected =
@@ -57,7 +59,7 @@ export function TaskPicker({
       }}
     >
       <ComboboxInput aria-label={label} placeholder={placeholder} className="h-10" />
-      <ComboboxContent className="min-w-(--anchor-width)">
+      <ComboboxContent container={container} className="min-w-(--anchor-width)">
         <ComboboxEmpty>No matches.</ComboboxEmpty>
         <ComboboxList>
           {(item: Option) => (

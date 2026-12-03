@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type RefObject } from 'react'
 import {
   Combobox,
   ComboboxCollection,
@@ -25,6 +25,28 @@ const regions = [
   'Atlantic',
   'Indian',
   'Antarctica',
+  '',
+]
+
+const popularZones = [
+  'America/New_York',
+  'America/Los_Angeles',
+  'America/Chicago',
+  'America/Toronto',
+  'America/Vancouver',
+  'America/Sao_Paulo',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Berlin',
+  'Europe/Rome',
+  'Europe/Madrid',
+  'Europe/Amsterdam',
+  'Asia/Tokyo',
+  'Asia/Shanghai',
+  'Asia/Singapore',
+  'Asia/Dubai',
+  'Asia/Seoul',
+  'Australia/Sydney',
 ]
 
 function timezoneGroups(current: string | null): Region[] {
@@ -32,8 +54,9 @@ function timezoneGroups(current: string | null): Region[] {
   const defaults = { value: '', items: [{ value: '', label: 'Profile default' }] }
   const groups = new Map<string, Region>([['', defaults]])
   const zones = new Set([
+    ...popularZones,
+    ...(Intl.supportedValuesOf?.('timeZone') ?? []),
     'UTC',
-    ...Intl.supportedValuesOf('timeZone'),
     ...(current ? [current] : []),
   ])
 
@@ -41,7 +64,8 @@ function timezoneGroups(current: string | null): Region[] {
     const parts = value.split('/')
     const area = parts.length > 1 ? parts[0] : ''
     const region = area === 'America' ? 'Americas' : area
-    const city = (parts.at(-1) ?? value).replaceAll('_', ' ')
+    const city =
+      value === 'America/Sao_Paulo' ? 'São Paulo' : (parts.at(-1) ?? value).replaceAll('_', ' ')
     let label = value
     try {
       const offset = new Intl.DateTimeFormat('en', { timeZone: value, timeZoneName: 'shortOffset' })
@@ -56,15 +80,19 @@ function timezoneGroups(current: string | null): Region[] {
     groups.set(region, group)
   }
 
-  return [...groups.values()].sort((a, b) => regions.indexOf(a.value) - regions.indexOf(b.value))
+  const regionOrder = (region: Region) =>
+    regions.includes(region.value) ? regions.indexOf(region.value) : regions.length
+  return [...groups.values()].sort((a, b) => regionOrder(a) - regionOrder(b))
 }
 
 export function TaskTimezone({
   value,
   onSelect,
+  container,
 }: {
   value: string | null
   onSelect: (value: string | null) => void
+  container: RefObject<HTMLElement | null>
 }) {
   const [groups] = useState(() => timezoneGroups(value))
   const selected = groups
@@ -84,16 +112,20 @@ export function TaskTimezone({
       }
     >
       <ComboboxInput aria-label="Time zone" placeholder="Select a time zone" className="h-10" />
-      <ComboboxContent className="min-w-(--anchor-width)">
+      <ComboboxContent container={container} className="min-w-(--anchor-width)">
         <ComboboxEmpty>No time zones found.</ComboboxEmpty>
-        <ComboboxList>
+        <ComboboxList className="max-h-[min(18rem,var(--available-height))] p-0">
           {(group: Region, index: number) => (
-            <ComboboxGroup key={group.value} items={group.items}>
-              {index > 0 && <ComboboxSeparator />}
-              {group.value && <ComboboxLabel>{group.value}</ComboboxLabel>}
+            <ComboboxGroup key={group.value} items={group.items} className="py-1">
+              {index > 0 && <ComboboxSeparator className="mx-0 mt-0" />}
+              {group.value && <ComboboxLabel className="px-3 py-2">{group.value}</ComboboxLabel>}
               <ComboboxCollection>
                 {(zone: Zone) => (
-                  <ComboboxItem key={zone.value} value={zone} className="min-h-9">
+                  <ComboboxItem
+                    key={zone.value}
+                    value={zone}
+                    className="mx-1 min-h-9 w-[calc(100%-0.5rem)] pl-2"
+                  >
                     {zone.label}
                   </ComboboxItem>
                 )}
