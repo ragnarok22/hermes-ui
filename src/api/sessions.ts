@@ -65,7 +65,7 @@ export function useMessages(id: string) {
           : ''
         if (!text) return []
         const id = String(message.id)
-        if (message.role === 'user') return [{ id, role: 'user', text, mode: '', attachments: [] }]
+        if (message.role === 'user') return [{ id, role: 'user', text, attachments: [] }]
         if (message.role === 'assistant' && (!Array.isArray(message.tool_calls) || message.tool_calls.length === 0)) return [{ id, role: 'assistant', text }]
         return []
       })),

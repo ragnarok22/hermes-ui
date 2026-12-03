@@ -44,8 +44,8 @@ export function CodeBlock({ code, language, title }: CodeBlockProps) {
   return (
     <div className="not-prose min-w-0 overflow-hidden rounded-2xl border border-transparent bg-muted/70">
       <div className="flex items-center justify-between gap-2 border-b border-border/50 px-3 py-1 text-xs text-muted-foreground">
-        <span>{title ?? (language === 'text' ? 'Código' : language)}</span>
-        <CopyControl text={code} label="Copiar código" />
+        <span>{title ?? (language === 'text' ? 'Code' : language)}</span>
+        <CopyControl text={code} label="Copy code" />
       </div>
       <pre className="m-0 overflow-x-auto rounded-none bg-transparent p-3 font-mono text-[13px] text-foreground" style={{ backgroundColor: result?.bg, color: result?.fg }}>
         <code className={`language-${language}`}>

@@ -27,12 +27,12 @@ export function ModelPicker({ value, sessionId }: { value: string; sessionId?: s
   const current = options.find((option) => option.id === (useMocks ? value : selected ? modelKey(selected) : defaultLive) && (!sessionId || !value || useMocks || Boolean(selected)))
     ?? (!useMocks && sessionId ? options.find((option) => option.name === value) : undefined)
   const label = current?.name ?? value ?? catalog.data?.model
-  const name = label || catalog.data?.model || 'Modelo predeterminado'
+  const name = label || catalog.data?.model || 'Default model'
 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" aria-label={'Modelo: ' + name} className="h-[38px] max-w-full gap-1.5 rounded-[10px] px-2.5 text-base md:text-[17px]">
+        <Button variant="ghost" aria-label={'Model: ' + name} className="h-[38px] max-w-full gap-1.5 rounded-[10px] px-2.5 text-base md:text-[17px]">
           <span className="font-semibold">Hermes</span>
           <span className="min-w-0 truncate font-normal text-muted-foreground sm:hidden">{current?.shortName ?? name}</span>
           <span className="hidden min-w-0 truncate font-normal text-muted-foreground sm:inline">{name}</span>
@@ -41,7 +41,7 @@ export function ModelPicker({ value, sessionId }: { value: string; sessionId?: s
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-70 max-w-[calc(100vw-1.5rem)] rounded-2xl p-1.5">
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
-          {catalog.isLoading ? 'Cargando modelos…' : catalog.isError ? 'Catálogo de modelos no disponible' : 'Modelo'}
+          {catalog.isLoading ? 'Loading models…' : catalog.isError ? 'Model catalog unavailable' : 'Model'}
         </DropdownMenuLabel>
         <DropdownMenuRadioGroup value={current?.id ?? ''} onValueChange={(id) => {
           if (useMocks) return selectDemo(id, sessionId)

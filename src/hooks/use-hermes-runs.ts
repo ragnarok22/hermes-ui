@@ -6,6 +6,7 @@ import { createSession, sessionKeys } from '@/api/sessions'
 import { getRun, respondToApproval, respondToClarification, runEventsPath, startRun, stopRun, type ApprovalChoice, type ControlIdentity } from '@/api/runs'
 import { readSse } from '@/api/sse'
 import type { ModelSelection } from '@/api/models'
+import type { ReasoningMode } from '@/lib/chat-copy'
 import { createId } from '@/lib/id'
 import type { Message, ToolCall } from '@/mockup-data'
 
@@ -56,7 +57,7 @@ function controlFrom(kind: string, value: Record<string, unknown>): RunControl |
       ? value.choices.filter((choice): choice is ApprovalChoice => validChoices.has(choice))
       : (['once', 'deny'] as const)
     const command = value.command ?? value.description
-    return { ...identity, key, kind, command: typeof command === 'string' ? command : 'Hermes solicita tu aprobación.', choices: [...choices] }
+    return { ...identity, key, kind, command: typeof command === 'string' ? command : 'Hermes is requesting approval.', choices: [...choices] }
   }
   if (kind === 'clarify' && typeof value.question === 'string' && identity.request_id && identity.execution_generation !== undefined) {
     return { ...identity, key, kind, question: value.question }
@@ -103,14 +104,14 @@ function applyEvent(turn: LiveTurn, event: Record<string, unknown>) {
     return { ...turn, controls: turn.controls.filter((control) => control.key !== key) }
   }
   if (typeof type === 'string' && (type.startsWith('tool.') || type.startsWith('subagent.'))) {
-    const name = type.startsWith('subagent.') ? 'Subagente' : typeof event.tool === 'string' ? event.tool : 'Herramienta'
+    const name = type.startsWith('subagent.') ? 'Subagent' : typeof event.tool === 'string' ? event.tool : 'Tool'
     return { ...turn, tools: updateTool(turn.tools, event, name, type) }
   }
   return turn
 }
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'No se pudo completar la solicitud.'
+  return error instanceof Error ? error.message : 'Could not complete the request.'
 }
 
 function delay(ms: number, signal: AbortSignal) {
@@ -132,7 +133,7 @@ export function useRunController() {
   const query = useQueryClient()
   const [turns, setTurns] = useState<Record<string, LiveTurn>>({})
   const active = useRef(new Map<string, ActiveRun>())
-  const uncertain = useRef(new Map<string, { key: string; input: string; model?: ModelSelection; mode?: string }>())
+  const uncertain = useRef(new Map<string, { key: string; input: string; model?: ModelSelection; mode?: ReasoningMode }>())
 
   useEffect(() => {
     const runs = active.current
@@ -150,7 +151,7 @@ export function useRunController() {
     update(id, run, (turn) => ({
       ...turn, running: false, stopping: false, controls: [], output: output || turn.output,
       elapsed: (Date.now() - turn.startedAt) / 1000,
-      error: error ?? (status === 'failed' ? 'La respuesta falló en Hermes.' : status === 'interrupted' ? 'El run se interrumpió.' : undefined),
+      error: error ?? (status === 'failed' ? 'Hermes could not complete the response.' : status === 'interrupted' ? 'The run was interrupted.' : undefined),
     }))
     if (active.current.get(id) === run) active.current.delete(id)
     void query.invalidateQueries({ queryKey: sessionKeys.messages(id) })
@@ -215,7 +216,7 @@ export function useRunController() {
       }
       if (++attempts > 6) {
         run.reconnectable = true
-        update(id, run, (turn) => ({ ...turn, disconnected: true, error: 'Se perdió la conexión con el run. Puedes detenerlo o volver a conectar.' }))
+        update(id, run, (turn) => ({ ...turn, disconnected: true, error: 'Connection to the run was lost. Reconnect or stop the run.' }))
         return
       }
       await delay(Math.min(500 * 2 ** (attempts - 1), 8000), signal).catch(() => undefined)
@@ -236,7 +237,7 @@ export function useRunController() {
     }
   }
 
-  async function send(id: string, text: string, model?: ModelSelection, mode?: string) {
+  async function send(id: string, text: string, model?: ModelSelection, mode?: ReasoningMode) {
     if (active.current.has(id)) return false
     const prior = uncertain.current.get(id)
     const sameRequest = prior?.input === text && prior.model?.model === model?.model && prior.model?.provider === model?.provider && prior.mode === mode
@@ -278,7 +279,7 @@ export function useRunController() {
     }
   }
 
-  async function openConversation(text: string, model?: ModelSelection, mode?: string) {
+  async function openConversation(text: string, model?: ModelSelection, mode?: ReasoningMode) {
     const title = text.trim().replace(/\s+/g, ' ').slice(0, 55)
     const session = await createSession(title)
     query.setQueryData(sessionKeys.detail(session.id), session)

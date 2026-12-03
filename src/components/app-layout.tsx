@@ -18,7 +18,7 @@ const desktop = '(min-width: 768px)'
 const systemTheme = '(prefers-color-scheme: dark)'
 const navClasses = 'flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm hover:bg-accent focus-visible:z-10'
 const activeNav = ({ isActive }: { isActive: boolean }) => cn(navClasses, isActive && 'bg-accent font-medium')
-const groups = [{ id: 'today', label: 'Hoy' }, { id: 'recent', label: 'Últimos 7 días' }]
+const groups = [{ id: 'today', label: 'Today' }, { id: 'recent', label: 'Last 7 days' }]
 
 function subscribeToTheme(change: () => void) {
   const media = window.matchMedia(systemTheme)
@@ -32,7 +32,7 @@ function groupSession(session: HermesSession) {
   const recent = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).getTime()
   const time = (session.last_active ?? session.started_at) * 1000
   return {
-    id: session.id, title: session.title || session.preview || 'Conversación',
+    id: session.id, title: session.title || session.preview || 'Conversation',
     group: time >= today ? 'today' : time >= recent ? 'recent' : undefined, preview: session.preview,
   }
 }
@@ -57,7 +57,7 @@ function Sidebar({ onClose, onSearch, onNavigate }: { onClose: () => void; onSea
   const toggleTheme = useDemo((state) => state.toggleTheme)
   const systemDark = useSyncExternalStore(subscribeToTheme, () => window.matchMedia(systemTheme).matches)
   const dark = theme ? theme === 'dark' : systemDark
-  const profile = useMocks ? mockupData.profile : { name: 'Hermes', workspace: 'Agente', status: capabilities.isLoading ? 'conectando' : capabilities.data ? 'en línea' : 'sin conexión' }
+  const profile = useMocks ? mockupData.profile : { name: 'Hermes', workspace: 'Agent', status: capabilities.isLoading ? 'connecting' : capabilities.data ? 'online' : 'offline' }
 
   return (
     <div className="flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar px-2 pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))]">
@@ -66,23 +66,23 @@ function Sidebar({ onClose, onSearch, onNavigate }: { onClose: () => void; onSea
           <span aria-hidden="true" className="grid size-7 place-items-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground">H</span>
           <span className="text-base font-semibold">Hermes</span>
         </Link>
-        <Button variant="ghost" size="icon-lg" aria-label="Cerrar barra lateral" onClick={onClose} className="text-muted-foreground">
+        <Button variant="ghost" size="icon-lg" aria-label="Close sidebar" onClick={onClose} className="text-muted-foreground">
           <PanelLeft className="size-5" />
         </Button>
       </div>
 
-      <nav aria-label="Principal" className="flex flex-col gap-0.5">
-        <NavLink end to="/" onClick={onNavigate} className={activeNav}><SquarePen size={18} />Nuevo chat</NavLink>
-        <button type="button" onClick={(event) => onSearch(event.currentTarget)} className={cn(navClasses, 'text-left')}><Search size={18} />Buscar chats</button>
+      <nav aria-label="Main navigation" className="flex flex-col gap-0.5">
+        <NavLink end to="/" onClick={onNavigate} className={activeNav}><SquarePen size={18} />New chat</NavLink>
+        <button type="button" onClick={(event) => onSearch(event.currentTarget)} className={cn(navClasses, 'text-left')}><Search size={18} />Search chats</button>
         <NavLink to="/skills" onClick={onNavigate} className={activeNav}><Sparkles size={18} />Skills</NavLink>
-        <NavLink to="/memory" onClick={onNavigate} className={activeNav}><Bookmark size={18} />Memoria</NavLink>
+        <NavLink to="/memory" onClick={onNavigate} className={activeNav}><Bookmark size={18} />Memory</NavLink>
         <NavLink to="/tasks" onClick={onNavigate} className={activeNav}>
-          <Clock size={18} /><span className="flex-1">Tareas programadas</span><span className="text-xs text-muted-foreground">{activeJobs}</span>
+          <Clock size={18} /><span className="flex-1">Scheduled tasks</span><span className="text-xs text-muted-foreground">{activeJobs}</span>
         </NavLink>
       </nav>
 
-      <nav aria-label="Historial de conversaciones" className="mt-4 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-0.5">
-        <RequestState loading={loading} error={error} retry={retry} empty={sessions.length === 0 ? 'Todavía no hay chats.' : undefined} />
+      <nav aria-label="Chat history" className="mt-4 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-0.5">
+        <RequestState loading={loading} error={error} retry={retry} empty={sessions.length === 0 ? 'No chats yet.' : undefined} />
         {groups.map(({ id, label }) => {
           const entries = sessions.filter(({ group }) => group === id)
           return entries.length > 0 && (
@@ -107,7 +107,7 @@ function Sidebar({ onClose, onSearch, onNavigate }: { onClose: () => void; onSea
           <div className="truncate text-sm font-medium">{profile.name}</div>
           <div className="truncate text-xs text-muted-foreground">{profile.workspace} · {profile.status}</div>
         </div>
-        <Button variant="ghost" size="icon-lg" aria-label={dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro'} onClick={() => toggleTheme(!dark)} className="text-muted-foreground">
+        <Button variant="ghost" size="icon-lg" aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} onClick={() => toggleTheme(!dark)} className="text-muted-foreground">
           {dark ? <Sun /> : <Moon />}
         </Button>
       </div>
@@ -165,18 +165,18 @@ export function AppLayout() {
         <DialogContent showCloseButton={false} aria-describedby={undefined}
           onCloseAutoFocus={(event) => { event.preventDefault(); if (!searchOpen) mobileTrigger.current?.focus() }}
           className="top-0 left-0 flex h-dvh w-[280px] max-w-[85vw] translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 ring-0">
-          <DialogTitle className="sr-only">Menú de Hermes</DialogTitle>
+          <DialogTitle className="sr-only">Hermes menu</DialogTitle>
           <Sidebar onClose={closeDrawer} onNavigate={closeDrawer} onSearch={openSearch} />
         </DialogContent>
       </Dialog>
       <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
         <DialogContent className="sm:max-w-lg" onCloseAutoFocus={(event) => { event.preventDefault(); searchTrigger.current?.focus() }}>
-          <DialogTitle>Buscar chats</DialogTitle>
-          <DialogDescription className="sr-only">Busca por título o por el texto de los mensajes.</DialogDescription>
+          <DialogTitle>Search chats</DialogTitle>
+          <DialogDescription className="sr-only">Search by chat title or message text.</DialogDescription>
           <label className="flex h-10 items-center gap-2 rounded-xl border px-3">
             <Search size={17} className="text-muted-foreground" />
-            <span className="sr-only">Buscar por título o mensaje</span>
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por título o mensaje" className="w-full bg-transparent outline-none focus-visible:outline-none" />
+            <span className="sr-only">Search by title or message</span>
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by title or message" className="w-full bg-transparent outline-none focus-visible:outline-none" />
           </label>
           <ul className="max-h-[45dvh] overflow-y-auto">
             {results.map((session) => (
@@ -186,16 +186,16 @@ export function AppLayout() {
                 </Link>
               </li>
             ))}
-            {(!results.length || loading || error) && <li><RequestState loading={loading} error={error} retry={retry} empty="No se encontraron chats." /></li>}
+            {(!results.length || loading || error) && <li><RequestState loading={loading} error={error} retry={retry} empty="No chats found." /></li>}
           </ul>
         </DialogContent>
       </Dialog>
 
       <main className="relative flex min-w-0 flex-1 flex-col pt-[env(safe-area-inset-top)]">
         <div className="absolute left-2 top-[env(safe-area-inset-top)] z-10 flex h-14 items-center md:left-3">
-          <Button ref={mobileTrigger} variant="ghost" size="icon-lg" className="size-11 md:hidden" aria-label="Abrir menú" onClick={() => setDrawerRoute(location.key)}><Menu className="size-5" /></Button>
+          <Button ref={mobileTrigger} variant="ghost" size="icon-lg" className="size-11 md:hidden" aria-label="Open menu" onClick={() => setDrawerRoute(location.key)}><Menu className="size-5" /></Button>
           {!desktopOpen && (
-            <Button variant="ghost" size="icon-lg" className="hidden md:inline-flex" aria-label="Abrir barra lateral" onClick={() => setDesktopOpen(true)}><PanelLeft className="size-5" /></Button>
+            <Button variant="ghost" size="icon-lg" className="hidden md:inline-flex" aria-label="Open sidebar" onClick={() => setDesktopOpen(true)}><PanelLeft className="size-5" /></Button>
           )}
         </div>
         <Outlet />

@@ -35,9 +35,11 @@ npm run build
 npm start
 ```
 
-At the first interactive start, enter the Hermes API base URL and the gateway's `API_SERVER_KEY`. On the same machine, the URL is normally `http://127.0.0.1:8642`. Use the base URL without a `/v1` suffix. The prompt masks the key and saves missing settings to the gitignored `.env`.
+If the gateway address or key is missing, the UI server starts and prints a private setup link. Open that link and fill in the missing values. On the same machine, the API base URL is normally `http://127.0.0.1:8642`. Use the base URL without a `/v1` suffix and enter the gateway's `API_SERVER_KEY` if prompted.
 
-For unattended starts, provide these variables in the service environment or create a private `.env` using [`.env.example`](.env.example). On Linux and macOS, use `chmod 600 .env` to limit file access to its owner.
+Hermes UI checks the gateway and key, then saves the missing settings to its gitignored `.env` with owner-only permissions. The browser does not persist the key. The setup link is valid until setup succeeds or the UI server restarts. Keep it private.
+
+To skip browser setup, provide these variables in the service environment or create a private `.env` using [`.env.example`](.env.example). On Linux and macOS, use `chmod 600 .env` to limit file access to its owner.
 
 ```dotenv
 HERMES_URL=http://127.0.0.1:8642
@@ -46,7 +48,7 @@ HERMES_API_KEY=<same-key-as-API_SERVER_KEY>
 
 Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The local server binds to `127.0.0.1` by default. Set `PORT` in the UI environment if `8080` is in use.
 
-For development, run `npm run dev` and open the URL Vite prints, normally `http://localhost:5173`. This starts Vite and the API proxy together.
+For development, run `npm run dev`. Use the private setup link if the server prints one. Otherwise open the URL Vite prints, normally `http://localhost:5173`.
 
 ## Docker
 
@@ -68,7 +70,7 @@ docker run -it --name hermes-ui -p 127.0.0.1:8080:8080 \
   -v hermes-ui-config:/config hermes-ui
 ```
 
-Choose one command above, then open [http://127.0.0.1:8080](http://127.0.0.1:8080). The named volume retains the setup file between container replacements. For unattended startup, supply the UI variables with `--env-file .env` or a secret manager. Keep the volume private because it can contain the API key. Use `docker stop hermes-ui` to stop the container and `docker start hermes-ui` to resume it after initial setup.
+Choose one command above. On first run, open the private setup link from the container output or `docker logs hermes-ui`. If the UI uses a different host port, use that port in the link and keep its fragment. The named volume retains the setup file between container replacements. To skip setup, supply the UI variables with `--env-file .env` or a secret manager. Keep the volume private because it can contain the API key. Use `docker stop hermes-ui` to stop the container and `docker start hermes-ui` to resume it after initial setup.
 
 ## Verify and use the UI
 
@@ -80,9 +82,9 @@ curl -fsS http://127.0.0.1:8080/hermes/v1/capabilities
 
 A JSON capabilities response confirms that the proxy reached the gateway with its server-side key. A `401` points to a mismatched API key, a `404` may indicate an unsupported endpoint or an incorrect base URL, and a `502` indicates an upstream connection problem or redirect. Adjust the URL or settings and restart the UI server after changing its environment.
 
-- Open **Nuevo chat** and send a short message to verify that the reply streams. The sidebar lists previous sessions.
+- Open **New chat** and send a short message to verify that the reply streams. The sidebar lists previous sessions.
 - Open **Skills** to see the installed skills. The optional Dashboard connection enables changes and catalog search.
-- Open **Tareas programadas** to see and manage jobs. Creating a task opens a chat for Hermes to interpret the schedule. The agent needs its cron tool enabled to create the job.
+- Open **Scheduled tasks** to see and manage jobs. Creating a task opens a chat for Hermes to interpret the schedule. The agent needs its cron tool enabled to create the job.
 
 ## Optional Skills management
 
@@ -115,7 +117,7 @@ HERMES_MEMORY_READ_TOKEN=<separate-memory-read-secret>
 
 Start or restart the Dashboard with `hermes dashboard --host 127.0.0.1 --port 9119 --no-open`. For a named profile, use `hermes --profile <name> dashboard --isolated --host 127.0.0.1 --port 9119 --no-open`. Use the same profile as the gateway, and verify that port 9119 listens on loopback.
 
-Set `HERMES_DASHBOARD_URL=http://127.0.0.1:9119` and `HERMES_DASHBOARD_TOKEN` as described above. Add the separate `HERMES_MEMORY_READ_TOKEN` to the UI environment and restart Hermes UI. The UI and Dashboard both require loopback when Memory is enabled. For Docker on the same Linux host, use the host-network command with `HOST=127.0.0.1`. Open **Memoria** to read both files. To change an entry, ask Hermes in chat.
+Set `HERMES_DASHBOARD_URL=http://127.0.0.1:9119` and `HERMES_DASHBOARD_TOKEN` as described above. Add the separate `HERMES_MEMORY_READ_TOKEN` to the UI environment and restart Hermes UI. The UI and Dashboard both require loopback when Memory is enabled. For Docker on the same Linux host, use the host-network command with `HOST=127.0.0.1`. Open **Memory** to read both files. To change an entry, ask Hermes in chat.
 
 ## Install on a phone
 
