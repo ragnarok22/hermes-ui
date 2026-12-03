@@ -70,9 +70,7 @@ function TaskSummary({ job }: { job: HermesJob }) {
         {timing?.expr && timing.expr !== schedule && (
           <code className="rounded-md bg-muted px-1.5 text-xs text-foreground">{timing.expr}</code>
         )}
-        {job.timezone && (
-          <span className="rounded-md bg-muted px-1.5 text-xs">{job.timezone}</span>
-        )}
+        {job.timezone && <span className="rounded-md bg-muted px-1.5 text-xs">{job.timezone}</span>}
       </div>
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
         {job.deliver && (

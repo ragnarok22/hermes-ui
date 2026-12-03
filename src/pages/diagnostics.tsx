@@ -1,4 +1,4 @@
-import { ArrowUpRight, RefreshCw } from 'lucide-react'
+import { ArrowUpCircle, ArrowUpRight, RefreshCw } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link, useLocation, useOutletContext } from 'react-router-dom'
 import { isRecord } from '@/api/client'
@@ -145,13 +145,23 @@ function VersionDetails({
   release,
   checking,
 }: {
-  name: string
+  name: 'Hermes Agent' | 'Hermes UI'
   installed?: string
   release?: Release | null
   checking: boolean
 }) {
   const available = isUpdateAvailable(installed, release?.version)
   const update = available ? release : undefined
+  const updateDraft =
+    name === 'Hermes UI' && installed && update
+      ? [
+          `Please update my Hermes UI installation from ${installed} to ${update.version}.`,
+          `Release notes: ${update.url}`,
+          '',
+          'Identify how Hermes UI is installed before making changes. Update only Hermes UI, preserve its configuration and data, and verify the running version after restarting the service.',
+          'If you cannot identify the installation or access its host, ask for the missing details or give me the steps to run myself.',
+        ].join('\n')
+      : undefined
 
   let label = 'Could not check for updates'
   if (update) label = `Update available · ${update.version}`
@@ -180,6 +190,14 @@ function VersionDetails({
           >
             Release notes <ArrowUpRight aria-hidden="true" className="size-3.5" />
           </a>
+        )}
+        {updateDraft && (
+          <Button asChild variant="outline" size="sm" className="rounded-full">
+            <Link to="/" state={{ draft: updateDraft }}>
+              <ArrowUpCircle aria-hidden="true" />
+              Update Hermes UI
+            </Link>
+          </Button>
         )}
       </div>
     </li>
