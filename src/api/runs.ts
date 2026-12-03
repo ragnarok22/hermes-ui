@@ -27,6 +27,11 @@ export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny'
 const runPath = (id: string): `/v1/runs/${string}` =>
   ('/v1/runs/' + encodeURIComponent(id)) as `/v1/runs/${string}`
 
+const chatFormattingInstructions =
+  'When using headings, lists, tables, or code blocks in chat replies, use valid GitHub Flavored Markdown. ' +
+  'Include a header separator row in tables and use triple backticks around multiline code. ' +
+  'If the user asks for a specific output format, such as raw JSON or plain text, follow that format.'
+
 export function startRun(
   sessionId: string,
   input: RunInput,
@@ -40,7 +45,13 @@ export function startRun(
   return request<RunStatus>('/v1/runs', {
     ...json(
       'POST',
-      { session_id: sessionId, input, ...model, ...modelOptions },
+      {
+        session_id: sessionId,
+        input,
+        instructions: chatFormattingInstructions,
+        ...model,
+        ...modelOptions,
+      },
       { 'Idempotency-Key': idempotencyKey },
     ),
     signal,
