@@ -27,7 +27,7 @@ npm run build
 npm start
 ```
 
-Enter the gateway URL and API key in the terminal when prompted. Open [http://127.0.0.1:8080](http://127.0.0.1:8080) and start a chat.
+On the first run, open the private setup link printed by the server and enter the gateway URL and API key. Once configured, open [http://127.0.0.1:8080](http://127.0.0.1:8080) and start a chat.
 
 [Installation guide](INSTALLATION.md) covers Docker, unattended setup, demo mode, and phone installation.
 

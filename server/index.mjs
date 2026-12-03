@@ -1,9 +1,11 @@
+import { randomBytes } from 'node:crypto'
 import { extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { configure, loopback } from './config.mjs'
+import { isConfigured, setupRoutes } from './setup.mjs'
 
 const requestHeaders = ['Accept', 'Content-Type', 'Idempotency-Key', 'Last-Event-ID', 'X-Hermes-Session-Id', 'X-Hermes-Session-Key']
 
@@ -91,15 +93,23 @@ function dashboardRoutes(app, config) {
   app.all('/hermes/dashboard/*', (c) => c.notFound())
 }
 
-function createApp(config) {
+function createApp(config, setupToken) {
   const app = new Hono()
-  app.use('/hermes/*', (c, next) => {
+  const sameOrigin = (c, next) => {
     if (!isLocalRequest(c.req.raw, config.publicOrigin)) return c.json({ error: 'Origin is not allowed.' }, 403)
+    return next()
+  }
+  app.use('/ui-api/*', sameOrigin)
+  setupRoutes(app, config, setupToken)
+  app.all('/ui-api/*', (c) => c.notFound())
+
+  app.use('/hermes/*', sameOrigin)
+  app.use('/hermes/*', (c, next) => {
+    if (!isConfigured(config)) return c.json({ error: 'Hermes is not configured.' }, 503)
     return next()
   })
   dashboardRoutes(app, config)
   app.all('/hermes/*', (c) => {
-    if (!config.key) return c.json({ error: 'Hermes is not configured.' }, 503)
     const request = c.req.raw
     const url = new URL(request.url)
     const headers = new Headers({ Authorization: `Bearer ${config.key}` })
@@ -126,15 +136,23 @@ function createApp(config) {
 }
 
 try {
-  const config = await configure()
+  const config = configure()
+  const setupToken = !config.mockMode && !isConfigured(config) ? Buffer.from(randomBytes(32).toString('base64url')) : undefined
+  let frontendUrl = config.publicOrigin
   if (process.argv.includes('--dev')) {
     const { createServer } = await import('vite')
     const frontend = await createServer()
     await frontend.listen()
     frontend.printUrls()
+    frontendUrl = frontend.resolvedUrls?.local[0]
   }
-  serve({ fetch: createApp(config).fetch, hostname: config.host, port: config.port }, ({ address, port }) => {
+  serve({ fetch: createApp(config, setupToken).fetch, hostname: config.host, port: config.port }, ({ address, port }) => {
     console.log(`Hermes UI server listening on http://${address}:${port}`)
+    if (setupToken) {
+      const setupUrl = new URL('/setup', frontendUrl ?? `http://${address === '::1' ? '[::1]' : '127.0.0.1'}:${port}`)
+      setupUrl.hash = new URLSearchParams({ token: setupToken.toString() }).toString()
+      console.log(`Open the private first-run setup link: ${setupUrl.href}`)
+    }
   })
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Hermes UI could not start.')
