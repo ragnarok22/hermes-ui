@@ -11,6 +11,7 @@ import { StatusLabel } from '@/components/server-status'
 import { Button } from '@/components/ui/button'
 import { useRuns } from '@/hooks/use-hermes-runs'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
 import { mockupData } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
@@ -171,14 +172,6 @@ export function AppLayout() {
           <Sidebar onClose={() => setDesktopOpen(false)} onSearch={openSearch} health={health} />
         </aside>
       )}
-      <Dialog open={drawerOpen} onOpenChange={(open) => { if (!open) closeDrawer() }}>
-        <DialogContent showCloseButton={false} aria-describedby={undefined}
-          onCloseAutoFocus={(event) => { event.preventDefault(); if (!searchOpen) mobileTrigger.current?.focus() }}
-          className="top-0 left-0 flex h-dvh w-[280px] max-w-[85vw] translate-x-0 translate-y-0 flex-col gap-0 rounded-none p-0 ring-0">
-          <DialogTitle className="sr-only">Hermes menu</DialogTitle>
-          <Sidebar onClose={closeDrawer} onNavigate={closeDrawer} onSearch={openSearch} health={health} />
-        </DialogContent>
-      </Dialog>
       <Dialog open={searchOpen} onOpenChange={setSearchOpen}>
         <DialogContent className="sm:max-w-lg" onCloseAutoFocus={(event) => { event.preventDefault(); searchTrigger.current?.focus() }}>
           <DialogTitle>Search chats</DialogTitle>
@@ -203,7 +196,17 @@ export function AppLayout() {
 
       <main className="relative flex min-w-0 flex-1 flex-col pt-[env(safe-area-inset-top)]">
         <div className="absolute left-2 top-[env(safe-area-inset-top)] z-10 flex h-14 items-center md:left-3">
-          <Button ref={mobileTrigger} variant="ghost" size="icon-lg" className="size-11 md:hidden" aria-label="Open menu" onClick={() => setDrawerRoute(location.key)}><Menu className="size-5" /></Button>
+          <Sheet open={drawerOpen} onOpenChange={(open) => setDrawerRoute(open ? location.key : undefined)}>
+            <SheetTrigger asChild>
+              <Button ref={mobileTrigger} variant="ghost" size="icon-lg" className="size-11 md:hidden" aria-label="Open menu"><Menu className="size-5" /></Button>
+            </SheetTrigger>
+            <SheetContent side="left" showCloseButton={false} aria-describedby={undefined}
+              onCloseAutoFocus={(event) => { if (searchOpen) event.preventDefault() }}
+              className="gap-0 md:hidden data-[side=left]:h-dvh data-[side=left]:w-[280px] data-[side=left]:max-w-[85vw] data-[side=left]:border-0">
+              <SheetTitle className="sr-only">Hermes menu</SheetTitle>
+              <Sidebar onClose={closeDrawer} onNavigate={closeDrawer} onSearch={openSearch} health={health} />
+            </SheetContent>
+          </Sheet>
           {!desktopOpen && (
             <Button variant="ghost" size="icon-lg" className="hidden md:inline-flex" aria-label="Open sidebar" onClick={() => setDesktopOpen(true)}><PanelLeft className="size-5" /></Button>
           )}
