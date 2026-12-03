@@ -29,10 +29,14 @@ function assertSecurityHeaders(headers) {
 test('rejects a non-loopback peer claiming a local or configured public origin', async () => {
   const app = makeApp({ publicOrigin: 'https://ui.example.test' })
   for (const origin of ['http://127.0.0.1:8080', 'https://ui.example.test']) {
-    const response = await app.request(`${origin}/hermes/v1/runs`, {
-      method: 'POST',
-      headers: { Origin: origin, Host: new URL(origin).host, 'X-Forwarded-For': '127.0.0.1' },
-    }, connection('192.0.2.12'))
+    const response = await app.request(
+      `${origin}/hermes/v1/runs`,
+      {
+        method: 'POST',
+        headers: { Origin: origin, Host: new URL(origin).host, 'X-Forwarded-For': '127.0.0.1' },
+      },
+      connection('192.0.2.12'),
+    )
     assert.equal(response.status, 403)
     assertSecurityHeaders(response.headers)
   }
@@ -44,7 +48,13 @@ test('allows loopback and specific trusted peers while enforcing the origin chec
   const origin = 'https://ui.example.test'
   const app = makeApp({ publicOrigin: origin, trustedProxyIps: new Set(['192.0.2.12']) })
   const path = `${origin}/ui-api/setup/status`
-  for (const address of ['127.0.0.1', '::1', '::ffff:127.0.0.1', '192.0.2.12', '::ffff:192.0.2.12']) {
+  for (const address of [
+    '127.0.0.1',
+    '::1',
+    '::ffff:127.0.0.1',
+    '192.0.2.12',
+    '::ffff:192.0.2.12',
+  ]) {
     const response = await app.request(path, { headers: { Origin: origin } }, connection(address))
     assert.equal(response.status, 200, address)
   }
@@ -84,15 +94,23 @@ test('blocks a spoofed Host before forwarding and keeps real loopback streaming 
   t.after(() => gateway.close())
   await once(gateway, 'listening')
 
-  const app = makeApp({ url: new URL(`http://127.0.0.1:${gateway.address().port}`), key: 'fixture-key' })
+  const app = makeApp({
+    url: new URL(`http://127.0.0.1:${gateway.address().port}`),
+    key: 'fixture-key',
+  })
   const server = serve({ fetch: app.fetch, hostname: '0.0.0.0', port: 0 })
   t.after(() => server.close())
   await once(server, 'listening')
   const { port } = server.address()
 
-  const rejected = await app.request(`http://127.0.0.1:${port}/hermes/v1/runs`, {
-    method: 'POST', headers: { Host: `127.0.0.1:${port}` },
-  }, connection('192.0.2.12'))
+  const rejected = await app.request(
+    `http://127.0.0.1:${port}/hermes/v1/runs`,
+    {
+      method: 'POST',
+      headers: { Host: `127.0.0.1:${port}` },
+    },
+    connection('192.0.2.12'),
+  )
   assert.equal(rejected.status, 403)
   assertSecurityHeaders(rejected.headers)
   assert.equal(proxied, 0)

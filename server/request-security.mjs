@@ -22,5 +22,7 @@ export function isAllowedConnection(c, trustedProxyIps) {
   const bindings = c.env?.server ?? c.env
   if (!bindings?.incoming?.socket) return false
   const address = normalizeAddress(getConnInfo(c).remote.address)
-  return Boolean(address && (address.startsWith('127.') || address === '::1' || trustedProxyIps.has(address)))
+  return Boolean(
+    address && (address.startsWith('127.') || address === '::1' || trustedProxyIps.has(address)),
+  )
 }

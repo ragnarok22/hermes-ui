@@ -14,7 +14,8 @@ const stores = {
   },
   memory: {
     title: 'Hermes notes',
-    description: 'What Hermes has learned about your environment and work, including servers, paths, and decisions.',
+    description:
+      'What Hermes has learned about your environment and work, including servers, paths, and decisions.',
   },
 }
 
@@ -32,10 +33,12 @@ function readTime(readAt: string, now: number) {
 function MemoryBlock({ store, query }: { store: MemoryStore; query: string }) {
   const { id, file, used, limit, entries } = store
   const { title, description } = stores[id]
-  const percent = limit > 0 ? Math.min(100, Math.round(used / limit * 100)) : used > 0 ? 100 : 0
+  const percent = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : used > 0 ? 100 : 0
   const nearFull = percent >= 85
   const needle = query.trim().toLocaleLowerCase()
-  const shown = entries.map((text, index) => ({ text, index })).filter(({ text }) => text.toLocaleLowerCase().includes(needle))
+  const shown = entries
+    .map((text, index) => ({ text, index }))
+    .filter(({ text }) => text.toLocaleLowerCase().includes(needle))
   const usage = `${number.format(used)} / ${number.format(limit)} characters`
 
   return (
@@ -43,31 +46,59 @@ function MemoryBlock({ store, query }: { store: MemoryStore; query: string }) {
       <div className="flex flex-col gap-2.5 border-b bg-sidebar px-[18px] py-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <h2 id={`memory-${id}`} className="text-[17px] font-semibold">{title}</h2>
+            <h2 id={`memory-${id}`} className="text-[17px] font-semibold">
+              {title}
+            </h2>
             <code className="font-mono text-xs text-muted-foreground">{file}</code>
           </div>
-          <span className="text-[13px] text-muted-foreground">{usage} · {percent}%</span>
+          <span className="text-[13px] text-muted-foreground">
+            {usage} · {percent}%
+          </span>
         </div>
         <p className="text-[13px] leading-normal text-muted-foreground">{description}</p>
-        <div role="progressbar" aria-label={`Space used in ${title}`} aria-valuemin={0} aria-valuemax={100}
-          aria-valuenow={percent} aria-valuetext={usage} className="h-1.5 overflow-hidden rounded-full bg-border">
-          <div className={cn('h-full rounded-full transition-[width]', nearFull ? 'bg-amber-700 dark:bg-amber-400' : 'bg-primary')}
-            style={{ width: `${percent}%` }} />
+        <div
+          role="progressbar"
+          aria-label={`Space used in ${title}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          aria-valuetext={usage}
+          className="h-1.5 overflow-hidden rounded-full bg-border"
+        >
+          <div
+            className={cn(
+              'h-full rounded-full transition-[width]',
+              nearFull ? 'bg-amber-700 dark:bg-amber-400' : 'bg-primary',
+            )}
+            style={{ width: `${percent}%` }}
+          />
         </div>
-        {nearFull && <p className="flex gap-1.5 text-[13px] leading-normal text-amber-700 dark:text-amber-400">
-          <CircleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
-          {used >= limit ? 'This memory block has reached its limit.' : 'This memory block is almost full.'}
-        </p>}
+        {nearFull && (
+          <p className="flex gap-1.5 text-[13px] leading-normal text-amber-700 dark:text-amber-400">
+            <CircleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
+            {used >= limit
+              ? 'This memory block has reached its limit.'
+              : 'This memory block is almost full.'}
+          </p>
+        )}
       </div>
 
-      {shown.length > 0 ? <ul className="divide-y">
-        {shown.map(({ text, index }) => <li key={index} className="flex items-start gap-3 px-[18px] py-3.5 hover:bg-sidebar">
-          <p className="min-w-0 flex-1 whitespace-pre-line leading-[1.55] [overflow-wrap:anywhere]">{text}</p>
-          <CopyControl label="Copy entry" text={text} />
-        </li>)}
-      </ul> : <p className="px-[18px] py-[22px] text-center text-sm text-muted-foreground [overflow-wrap:anywhere]">
-        {needle ? `No entries match “${query.trim()}”.` : 'Nothing saved yet.'}
-      </p>}
+      {shown.length > 0 ? (
+        <ul className="divide-y">
+          {shown.map(({ text, index }) => (
+            <li key={index} className="flex items-start gap-3 px-[18px] py-3.5 hover:bg-sidebar">
+              <p className="min-w-0 flex-1 whitespace-pre-line leading-[1.55] [overflow-wrap:anywhere]">
+                {text}
+              </p>
+              <CopyControl label="Copy entry" text={text} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="px-[18px] py-[22px] text-center text-sm text-muted-foreground [overflow-wrap:anywhere]">
+          {needle ? `No entries match “${query.trim()}”.` : 'Nothing saved yet.'}
+        </p>
+      )}
     </section>
   )
 }
@@ -83,47 +114,88 @@ export function MemoryPage() {
   }, [])
 
   return (
-    <PageContent className="max-w-[820px]" title="Memory"
+    <PageContent
+      className="max-w-[820px]"
+      title="Memory"
       description="What Hermes remembers between conversations."
-      action={<span className="flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] text-muted-foreground">
-        <Lock size={14} strokeWidth={1.8} aria-hidden="true" />Read-only
-      </span>}>
+      action={
+        <span className="flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] text-muted-foreground">
+          <Lock size={14} strokeWidth={1.8} aria-hidden="true" />
+          Read-only
+        </span>
+      }
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
-          {memory.data && <>
-            <span>Profile <span className="font-medium text-foreground">{memory.data.profile}</span></span>
-            <span aria-hidden="true">·</span>
-            <time dateTime={memory.data.readAt}>{readTime(memory.data.readAt, now)}</time>
-          </>}
-          <Button type="button" variant="outline" size="sm" className="rounded-full" disabled={memory.isFetching}
-            onClick={() => { void memory.refetch() }}>
-            <RefreshCw aria-hidden="true" className={cn(memory.isFetching && 'motion-safe:animate-spin')} />Refresh
+          {memory.data && (
+            <>
+              <span>
+                Profile <span className="font-medium text-foreground">{memory.data.profile}</span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <time dateTime={memory.data.readAt}>{readTime(memory.data.readAt, now)}</time>
+            </>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="rounded-full"
+            disabled={memory.isFetching}
+            onClick={() => {
+              void memory.refetch()
+            }}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={cn(memory.isFetching && 'motion-safe:animate-spin')}
+            />
+            Refresh
           </Button>
         </div>
         <SearchField label="Search memory" placeholder="Search" query={query} onChange={setQuery} />
       </div>
 
-      {memory.error && <div role="alert" className="flex items-start gap-2 rounded-2xl border border-destructive px-[18px] py-3.5 text-sm text-destructive">
-        <CircleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0" />{memory.error.message}
-      </div>}
-      {memory.isPending && <div role="status" aria-label="Loading memory" className="grid gap-4 motion-safe:animate-pulse">
-        <div className="h-48 rounded-2xl bg-muted" /><div className="h-48 rounded-2xl bg-muted" />
-      </div>}
+      {memory.error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-2xl border border-destructive px-[18px] py-3.5 text-sm text-destructive"
+        >
+          <CircleAlert aria-hidden="true" size={16} className="mt-0.5 shrink-0" />
+          {memory.error.message}
+        </div>
+      )}
+      {memory.isPending && (
+        <div
+          role="status"
+          aria-label="Loading memory"
+          className="grid gap-4 motion-safe:animate-pulse"
+        >
+          <div className="h-48 rounded-2xl bg-muted" />
+          <div className="h-48 rounded-2xl bg-muted" />
+        </div>
+      )}
 
-      {memory.data && <>
-        <div className="grid gap-4">
-          {memory.data.stores.map((store) => <MemoryBlock key={store.id} store={store} query={query} />)}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3.5 rounded-2xl border px-[18px] py-4">
-          <div className="flex flex-[1_1_320px] flex-col gap-1">
-            <p className="text-sm font-medium">Need to change something?</p>
-            <p className="text-[13px] leading-normal text-muted-foreground">
-              Ask Hermes to update it in chat. Changes apply when you start a new chat.
-            </p>
+      {memory.data && (
+        <>
+          <div className="grid gap-4">
+            {memory.data.stores.map((store) => (
+              <MemoryBlock key={store.id} store={store} query={query} />
+            ))}
           </div>
-          <Button asChild className="h-10 rounded-full px-4"><Link to="/">Request a change</Link></Button>
-        </div>
-      </>}
+          <div className="flex flex-wrap items-center justify-between gap-3.5 rounded-2xl border px-[18px] py-4">
+            <div className="flex flex-[1_1_320px] flex-col gap-1">
+              <p className="text-sm font-medium">Need to change something?</p>
+              <p className="text-[13px] leading-normal text-muted-foreground">
+                Ask Hermes to update it in chat. Changes apply when you start a new chat.
+              </p>
+            </div>
+            <Button asChild className="h-10 rounded-full px-4">
+              <Link to="/">Request a change</Link>
+            </Button>
+          </div>
+        </>
+      )}
     </PageContent>
   )
 }

@@ -2,7 +2,11 @@ import { ApiError, hermesFetch } from './client'
 
 export type SseMessage = { id?: string; event: string; data: string }
 
-export async function* readSse(path: `/${string}`, signal: AbortSignal, lastId?: string): AsyncGenerator<SseMessage> {
+export async function* readSse(
+  path: `/${string}`,
+  signal: AbortSignal,
+  lastId?: string,
+): AsyncGenerator<SseMessage> {
   const headers = new Headers({ Accept: 'text/event-stream' })
   if (lastId !== undefined) headers.set('Last-Event-ID', lastId)
   // Hermes sends a keepalive every ten seconds, even during long tool calls.
@@ -17,7 +21,10 @@ export async function* readSse(path: `/${string}`, signal: AbortSignal, lastId?:
   let data: string[] = []
 
   try {
-    const response = await hermesFetch(path, { headers, signal: AbortSignal.any([signal, idle.signal]) })
+    const response = await hermesFetch(path, {
+      headers,
+      signal: AbortSignal.any([signal, idle.signal]),
+    })
     if (!response.body || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
       throw new ApiError('Hermes did not return an SSE stream.', 502)
     }

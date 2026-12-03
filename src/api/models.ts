@@ -3,7 +3,12 @@ import { request, useMocks } from './client'
 
 export type ModelSelection = { model: string; provider: string }
 
-export type ModelPricing = { input?: string; output?: string; cache?: string | null; free?: boolean }
+export type ModelPricing = {
+  input?: string
+  output?: string
+  cache?: string | null
+  free?: boolean
+}
 
 type ModelInventory = ModelSelection & {
   providers: Array<{
@@ -22,7 +27,8 @@ export function modelKey({ model, provider }: ModelSelection) {
 export function useModels() {
   return useQuery({
     queryKey: ['hermes', 'models'],
-    queryFn: ({ signal }) => request<ModelInventory>('/api/model/options?include_unconfigured=false', { signal }),
+    queryFn: ({ signal }) =>
+      request<ModelInventory>('/api/model/options?include_unconfigured=false', { signal }),
     enabled: !useMocks,
     staleTime: 60_000,
   })

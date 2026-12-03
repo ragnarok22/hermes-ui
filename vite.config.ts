@@ -6,7 +6,10 @@ import { VitePWA } from 'vite-plugin-pwa'
 import securityHeaders from './server/security-headers.json' with { type: 'json' }
 
 export default defineConfig(({ mode }) => {
-  const proxy = { target: `http://127.0.0.1:${loadEnv(mode, process.cwd(), 'PORT').PORT || 8080}`, changeOrigin: false }
+  const proxy = {
+    target: `http://127.0.0.1:${loadEnv(mode, process.cwd(), 'PORT').PORT || 8080}`,
+    changeOrigin: false,
+  }
   return {
     server: {
       headers: securityHeaders,
@@ -29,7 +32,12 @@ export default defineConfig(({ mode }) => {
           icons: [
             { src: 'icons/hermes-192.png', sizes: '192x192', type: 'image/png' },
             { src: 'icons/hermes-512.png', sizes: '512x512', type: 'image/png' },
-            { src: 'icons/hermes-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+            {
+              src: 'icons/hermes-maskable-512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
           ],
         },
         workbox: {

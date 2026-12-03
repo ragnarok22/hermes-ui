@@ -11,7 +11,10 @@ export type ServerHealth = {
 
 export type ServerStatus = { label: string; tone: 'healthy' | 'warning' | 'danger' | 'neutral' }
 
-export function getServerStatus(health: ServerHealth | undefined, error: Error | null): ServerStatus {
+export function getServerStatus(
+  health: ServerHealth | undefined,
+  error: Error | null,
+): ServerStatus {
   if (useMocks) return { label: 'Demo mode', tone: 'neutral' }
   if (error instanceof ApiError) {
     if (error.status === 401) return { label: 'Authentication failed', tone: 'danger' }
@@ -30,10 +33,13 @@ export async function fetchServerHealth(signal: AbortSignal): Promise<ServerHeal
   const timeout = AbortSignal.timeout(8_000)
   const options = { signal: AbortSignal.any([signal, timeout]) }
   try {
-    const data = useMocks ? mockupData.health : await request<unknown>('/health/detailed', options).catch((error: unknown) => {
-      if (error instanceof ApiError && error.status === 404) return request<unknown>('/health', options)
-      throw error
-    })
+    const data = useMocks
+      ? mockupData.health
+      : await request<unknown>('/health/detailed', options).catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 404)
+            return request<unknown>('/health', options)
+          throw error
+        })
     if (!isRecord(data) || (data.status !== 'ok' && data.status !== 'degraded')) {
       throw new Error('Hermes returned an unrecognized health response.')
     }
@@ -43,12 +49,18 @@ export async function fetchServerHealth(signal: AbortSignal): Promise<ServerHeal
       status: data.status,
       checks: isRecord(checks) && Object.keys(checks).length ? checks : undefined,
       version: typeof data.version === 'string' ? data.version : undefined,
-      gatewayState: typeof data.gateway_state === 'string' ? data.gateway_state : typeof gateway?.state === 'string' ? gateway.state : undefined,
+      gatewayState:
+        typeof data.gateway_state === 'string'
+          ? data.gateway_state
+          : typeof gateway?.state === 'string'
+            ? gateway.state
+            : undefined,
     }
   } catch (error) {
     if (signal.aborted) throw error
     if (timeout.aborted) throw new ApiError('The health check timed out.', 504)
-    if (error instanceof SyntaxError) throw new Error('Hermes returned an unrecognized health response.')
+    if (error instanceof SyntaxError)
+      throw new Error('Hermes returned an unrecognized health response.')
     throw error
   }
 }

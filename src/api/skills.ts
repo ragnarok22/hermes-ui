@@ -7,7 +7,9 @@ export function useSkills() {
   return useQuery({
     queryKey: installedSkillsKey,
     queryFn: async ({ signal }) => {
-      const result = await request<{ data: HermesSkill[] } | HermesSkill[]>('/v1/skills', { signal })
+      const result = await request<{ data: HermesSkill[] } | HermesSkill[]>('/v1/skills', {
+        signal,
+      })
       return Array.isArray(result) ? result : result.data
     },
     enabled: !useMocks,
@@ -33,9 +35,11 @@ export function useDashboardSkills() {
 export function useSkillCatalog(query: string, active: boolean) {
   return useQuery({
     queryKey: ['hermes', 'dashboard', 'skill-catalog', query],
-    queryFn: ({ signal }) => request<{ results: HubSkill[]; installed: Record<string, string> }>(
-      `/dashboard/api/skills/hub/search?q=${encodeURIComponent(query)}`, { signal },
-    ),
+    queryFn: ({ signal }) =>
+      request<{ results: HubSkill[]; installed: Record<string, string> }>(
+        `/dashboard/api/skills/hub/search?q=${encodeURIComponent(query)}`,
+        { signal },
+      ),
     enabled: !useMocks && active && Boolean(query),
     staleTime: 20_000,
     retry: false,
@@ -47,7 +51,10 @@ export function toggleSkill(name: string, enabled: boolean) {
 }
 
 export async function installSkill(identifier: string) {
-  const { name } = await request<{ name: string }>('/dashboard/api/skills/hub/install', json('POST', { identifier }))
+  const { name } = await request<{ name: string }>(
+    '/dashboard/api/skills/hub/install',
+    json('POST', { identifier }),
+  )
   const deadline = Date.now() + 60_000
   while (Date.now() < deadline) {
     const status = await request<{ running: boolean; exit_code: number | null }>(

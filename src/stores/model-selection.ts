@@ -10,11 +10,14 @@ type ModelState = {
 
 export const useModelSelection = create<ModelState>((set) => ({
   selections: {},
-  select: (selection, sessionId) => set((state) => ({
-    selections: { ...state.selections, [sessionId ?? defaultSlot]: selection },
-  })),
+  select: (selection, sessionId) =>
+    set((state) => ({
+      selections: { ...state.selections, [sessionId ?? defaultSlot]: selection },
+    })),
 }))
 
 export function useSelectedModel(sessionId?: string) {
-  return useModelSelection((state) => state.selections[sessionId ?? defaultSlot] ?? state.selections[defaultSlot])
+  return useModelSelection(
+    (state) => state.selections[sessionId ?? defaultSlot] ?? state.selections[defaultSlot],
+  )
 }

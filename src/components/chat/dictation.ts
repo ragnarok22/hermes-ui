@@ -23,14 +23,19 @@ export function useDictation(onWords: (text: string) => void) {
   const [status, setStatus] = useState('')
   const [active, setActive] = useState(false)
 
-  useEffect(() => { onWordsRef.current = onWords }, [onWords])
-  useEffect(() => () => {
-    const current = recognition.current
-    if (current) {
-      current.onresult = current.onerror = current.onend = null
-      current.abort()
-    }
-  }, [])
+  useEffect(() => {
+    onWordsRef.current = onWords
+  }, [onWords])
+  useEffect(
+    () => () => {
+      const current = recognition.current
+      if (current) {
+        current.onresult = current.onerror = current.onend = null
+        current.abort()
+      }
+    },
+    [],
+  )
 
   function toggle() {
     if (!SpeechRecognition) return
@@ -49,7 +54,7 @@ export function useDictation(onWords: (text: string) => void) {
     current.onend = () => {
       recognition.current = null
       setActive(false)
-      setStatus((message) => message === 'Listening…' ? '' : message)
+      setStatus((message) => (message === 'Listening…' ? '' : message))
     }
 
     try {

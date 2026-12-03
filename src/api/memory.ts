@@ -20,7 +20,8 @@ export async function fetchMemory(signal?: AbortSignal): Promise<MemorySnapshot>
     if (!(error instanceof ApiError)) throw error
     if (error.status === 401) throw new Error('The Dashboard rejected the memory credentials.')
     if (error.status === 404) throw new Error('Enable the memory plugin in the Hermes Dashboard.')
-    if (error.status === 503) throw new Error('Configure the Dashboard connection and the memory read token.')
+    if (error.status === 503)
+      throw new Error('Configure the Dashboard connection and the memory read token.')
     throw new Error('Could not read memory. Check that the Hermes Dashboard is running.')
   }
 }

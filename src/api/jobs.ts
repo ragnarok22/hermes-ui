@@ -16,12 +16,16 @@ export type HermesJob = {
 }
 
 export const jobsKey = ['hermes', 'jobs'] as const
-const jobPath = (id: string): `/api/jobs/${string}` => '/api/jobs/' + encodeURIComponent(id) as `/api/jobs/${string}`
+const jobPath = (id: string): `/api/jobs/${string}` =>
+  ('/api/jobs/' + encodeURIComponent(id)) as `/api/jobs/${string}`
 
 export function useJobs() {
   return useQuery({
     queryKey: jobsKey,
-    queryFn: ({ signal }) => request<{ jobs: HermesJob[] }>('/api/jobs?include_disabled=true', { signal }).then(({ jobs }) => jobs),
+    queryFn: ({ signal }) =>
+      request<{ jobs: HermesJob[] }>('/api/jobs?include_disabled=true', { signal }).then(
+        ({ jobs }) => jobs,
+      ),
     enabled: !useMocks,
     refetchInterval: 20_000,
   })

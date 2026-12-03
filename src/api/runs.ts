@@ -24,13 +24,25 @@ export type ControlIdentity = {
 
 export type ApprovalChoice = 'once' | 'session' | 'always' | 'deny'
 
-const runPath = (id: string): `/v1/runs/${string}` => '/v1/runs/' + encodeURIComponent(id) as `/v1/runs/${string}`
+const runPath = (id: string): `/v1/runs/${string}` =>
+  ('/v1/runs/' + encodeURIComponent(id)) as `/v1/runs/${string}`
 
-export function startRun(sessionId: string, input: string, idempotencyKey: string, model?: ModelSelection, signal?: AbortSignal, mode?: ReasoningMode) {
+export function startRun(
+  sessionId: string,
+  input: string,
+  idempotencyKey: string,
+  model?: ModelSelection,
+  signal?: AbortSignal,
+  mode?: ReasoningMode,
+) {
   const effort = mode === 'quick' ? 'low' : mode === 'reason' ? 'high' : undefined
   const modelOptions = effort ? { model_options: { reasoning_effort: effort } } : undefined
   return request<RunStatus>('/v1/runs', {
-    ...json('POST', { session_id: sessionId, input, ...model, ...modelOptions }, { 'Idempotency-Key': idempotencyKey }),
+    ...json(
+      'POST',
+      { session_id: sessionId, input, ...model, ...modelOptions },
+      { 'Idempotency-Key': idempotencyKey },
+    ),
     signal,
   })
 }
@@ -41,20 +53,35 @@ export function runEventsPath(runId: string) {
 
 export function getRun(runId: string, signal?: AbortSignal) {
   const timeout = AbortSignal.timeout(8_000)
-  return request<RunStatus>(runPath(runId), { signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+  return request<RunStatus>(runPath(runId), {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  })
 }
 
 export function unknownRunIdentity(run: RunStatus): UnknownRunIdentity | undefined {
   const { admission_id, execution_generation } = run
-  if (run.status === 'unknown' && typeof admission_id === 'string' && admission_id &&
-    typeof execution_generation === 'number' && Number.isSafeInteger(execution_generation) && execution_generation >= 0) {
+  if (
+    run.status === 'unknown' &&
+    typeof admission_id === 'string' &&
+    admission_id &&
+    typeof execution_generation === 'number' &&
+    Number.isSafeInteger(execution_generation) &&
+    execution_generation >= 0
+  ) {
     return { admission_id, execution_generation }
   }
 }
 
-export function resolveUnknownRun(runId: string, identity: UnknownRunIdentity, signal: AbortSignal) {
+export function resolveUnknownRun(
+  runId: string,
+  identity: UnknownRunIdentity,
+  signal: AbortSignal,
+) {
   return request<{ run_id: string; outcome: string }>(`${runPath(runId)}/resolve-unknown`, {
-    ...json('POST', { admission_id: identity.admission_id, execution_generation: identity.execution_generation }),
+    ...json('POST', {
+      admission_id: identity.admission_id,
+      execution_generation: identity.execution_generation,
+    }),
     signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
   })
 }
@@ -63,7 +90,11 @@ export function stopRun(runId: string) {
   return request<unknown>(`${runPath(runId)}/stop`, { method: 'POST' })
 }
 
-export function respondToApproval(runId: string, identity: ControlIdentity, choice: ApprovalChoice) {
+export function respondToApproval(
+  runId: string,
+  identity: ControlIdentity,
+  choice: ApprovalChoice,
+) {
   return request<unknown>(`${runPath(runId)}/approval`, json('POST', { ...identity, choice }))
 }
 

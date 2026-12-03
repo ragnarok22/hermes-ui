@@ -6,7 +6,10 @@ import { CodeBlock } from './code-block'
 function isExternalWebLink(href: string) {
   try {
     const url = new URL(href, window.location.href)
-    return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin !== window.location.origin
+    return (
+      (url.protocol === 'https:' || url.protocol === 'http:') &&
+      url.origin !== window.location.origin
+    )
   } catch {
     return false
   }
@@ -15,13 +18,21 @@ function isExternalWebLink(href: string) {
 const components: Components = {
   a({ href, children }) {
     if (href && isExternalWebLink(href)) {
-      return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer">
+          {children}
+        </a>
+      )
     }
     if (href?.startsWith('/') && !href.startsWith('//')) return <Link to={href}>{children}</Link>
     return <a href={href}>{children}</a>
   },
   table({ node: _node, children, ...props }) {
-    return <div className="overflow-x-auto"><table {...props}>{children}</table></div>
+    return (
+      <div className="overflow-x-auto">
+        <table {...props}>{children}</table>
+      </div>
+    )
   },
   pre({ node, children, ...props }) {
     const code = node?.children[0]
@@ -29,14 +40,19 @@ const components: Components = {
     if (code?.type === 'element' && code.tagName === 'code') {
       const classes = code.properties.className
       const languageClass = Array.isArray(classes)
-        ? classes.find((value): value is string => (
-          typeof value === 'string' && value.startsWith('language-')
-        ))
+        ? classes.find(
+            (value): value is string => typeof value === 'string' && value.startsWith('language-'),
+          )
         : undefined
       const content = code.children[0]
 
       if (content?.type === 'text') {
-        return <CodeBlock code={content.value} language={languageClass?.slice('language-'.length) ?? 'text'} />
+        return (
+          <CodeBlock
+            code={content.value}
+            language={languageClass?.slice('language-'.length) ?? 'text'}
+          />
+        )
       }
     }
 

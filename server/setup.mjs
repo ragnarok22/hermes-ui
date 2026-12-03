@@ -38,7 +38,9 @@ export function setupRoutes(app, config, token) {
     if (!token || provided.length !== token.length || !timingSafeEqual(provided, token)) {
       return failure(c, 'setup_link_required', 403)
     }
-    if (c.req.header('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json') {
+    if (
+      c.req.header('Content-Type')?.split(';', 1)[0].trim().toLowerCase() !== 'application/json'
+    ) {
       return failure(c, 'invalid_request', 415)
     }
     return next()
@@ -53,7 +55,10 @@ export function setupRoutes(app, config, token) {
     const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(5000)])
     const result = await probe(url, '/health', signal)
     if (result.status === 504) return failure(c, 'gateway_timeout', 504)
-    if (result.data?.status !== 'ok' || (result.data.platform && result.data.platform !== 'hermes-agent')) {
+    if (
+      result.data?.status !== 'ok' ||
+      (result.data.platform && result.data.platform !== 'hermes-agent')
+    ) {
       return failure(c, 'gateway_unreachable', 502)
     }
     return c.json({ reachable: true }, 200, noStore)
@@ -74,7 +79,8 @@ export function setupRoutes(app, config, token) {
       const result = await probe(url, '/v1/capabilities', signal, key)
       if (result.status === 401 || result.status === 403) return failure(c, 'key_rejected', 401)
       if (result.status === 504 || signal.aborted) return failure(c, 'gateway_timeout', 504)
-      if (result.data?.object !== 'hermes.api_server.capabilities') return failure(c, 'gateway_incompatible', 502)
+      if (result.data?.object !== 'hermes.api_server.capabilities')
+        return failure(c, 'gateway_incompatible', 502)
       if (result.data.auth?.required !== true) return failure(c, 'gateway_auth_disabled', 422)
       try {
         saveGateway(config, url, key)

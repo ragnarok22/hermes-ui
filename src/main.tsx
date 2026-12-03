@@ -5,9 +5,13 @@ import { ApiError } from '@/api/client'
 import './index.css'
 import App from './app.tsx'
 
-const queryClient = new QueryClient({ defaultOptions: { queries: {
-  retry: (count, error) => count < 2 && error instanceof ApiError && error.retryable,
-} } })
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (count, error) => count < 2 && error instanceof ApiError && error.retryable,
+    },
+  },
+})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

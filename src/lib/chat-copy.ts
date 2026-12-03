@@ -6,7 +6,10 @@ export function isReasoningMode(value: string): value is ReasoningMode {
 }
 
 export const suggestions = [
-  { label: 'Check my server', text: 'Check my Docker containers and tell me if anything is failing' },
+  {
+    label: 'Check my server',
+    text: 'Check my Docker containers and tell me if anything is failing',
+  },
   { label: 'Schedule a task', text: 'Summarize my important emails every morning at 8' },
   { label: 'Create a skill', text: 'Create a skill that turns PDF invoices into spreadsheet rows' },
   { label: 'Research a topic', text: 'Compare prices for VPS plans with 8 GB of RAM in Europe' },

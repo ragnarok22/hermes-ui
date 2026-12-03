@@ -7,7 +7,11 @@
     "dev": "node server/index.mjs --dev",
     "build": "tsc -b && vite build",
     "test": "node --test",
-    "lint": "oxlint",
+    "format": "oxfmt --write",
+    "format:check": "oxfmt --check",
+    "lint": "oxlint --fix",
+    "lint:check": "oxlint",
+    "typecheck": "tsc -b",
     "preview": "vite preview",
     "start": "node server/index.mjs"
   },

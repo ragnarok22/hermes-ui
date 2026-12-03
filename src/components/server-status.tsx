@@ -9,8 +9,10 @@ const dots = {
 }
 
 export function StatusLabel({ label, tone }: ServerStatus) {
-  return <span className="inline-flex min-w-0 items-center gap-1.5">
-    <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', dots[tone])} />
-    <span className="truncate">{label}</span>
-  </span>
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', dots[tone])} />
+      <span className="truncate">{label}</span>
+    </span>
+  )
 }

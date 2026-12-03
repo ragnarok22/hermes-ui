@@ -3,7 +3,20 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { ApiError, isRecord } from '@/api/client'
 import { jobsKey } from '@/api/jobs'
 import { createSession, sessionKeys } from '@/api/sessions'
-import { getRun, resolveUnknownRun, respondToApproval, respondToClarification, runEventsPath, startRun, stopRun, unknownRunIdentity, type ApprovalChoice, type ControlIdentity, type RunStatus, type UnknownRunIdentity } from '@/api/runs'
+import {
+  getRun,
+  resolveUnknownRun,
+  respondToApproval,
+  respondToClarification,
+  runEventsPath,
+  startRun,
+  stopRun,
+  unknownRunIdentity,
+  type ApprovalChoice,
+  type ControlIdentity,
+  type RunStatus,
+  type UnknownRunIdentity,
+} from '@/api/runs'
 import { readSse } from '@/api/sse'
 import type { ModelSelection } from '@/api/models'
 import type { ReasoningMode } from '@/lib/chat-copy'
@@ -15,9 +28,9 @@ const validChoices = new Set<ApprovalChoice>(['once', 'session', 'always', 'deny
 const terminalStatuses = new Set(['completed', 'failed', 'interrupted', 'cancelled'])
 
 export type RunControl = ControlIdentity & { key: string } & (
-  | { kind: 'approval'; command: string; choices: ApprovalChoice[] }
-  | { kind: 'clarify'; question: string }
-)
+    | { kind: 'approval'; command: string; choices: ApprovalChoice[] }
+    | { kind: 'clarify'; question: string }
+  )
 
 type LiveTool = ToolCall & { id: string; failed?: boolean }
 export type RunReview = { canResolve: boolean; pending?: boolean; error?: string }
@@ -56,7 +69,8 @@ function controlFrom(kind: string, value: Record<string, unknown>): RunControl |
   const requestId = value.prompt_id ?? value.request_id
   const identity = {
     request_id: typeof requestId === 'string' ? requestId : undefined,
-    execution_generation: typeof value.execution_generation === 'number' ? value.execution_generation : undefined,
+    execution_generation:
+      typeof value.execution_generation === 'number' ? value.execution_generation : undefined,
   }
   const key = identity.request_id ?? kind
   if (kind === 'approval') {
@@ -64,9 +78,20 @@ function controlFrom(kind: string, value: Record<string, unknown>): RunControl |
       ? value.choices.filter((choice): choice is ApprovalChoice => validChoices.has(choice))
       : (['once', 'deny'] as const)
     const command = value.command ?? value.description
-    return { ...identity, key, kind, command: typeof command === 'string' ? command : 'Hermes is requesting approval.', choices: [...choices] }
+    return {
+      ...identity,
+      key,
+      kind,
+      command: typeof command === 'string' ? command : 'Hermes is requesting approval.',
+      choices: [...choices],
+    }
   }
-  if (kind === 'clarify' && typeof value.question === 'string' && identity.request_id && identity.execution_generation !== undefined) {
+  if (
+    kind === 'clarify' &&
+    typeof value.question === 'string' &&
+    identity.request_id &&
+    identity.execution_generation !== undefined
+  ) {
     return { ...identity, key, kind, question: value.question }
   }
 }
@@ -78,27 +103,39 @@ function addControl(controls: RunControl[], control: RunControl) {
 function updateTool(tools: LiveTool[], event: Record<string, unknown>, name: string, type: string) {
   const isChild = type.startsWith('subagent.')
   const key = isChild
-    ? event.child_session_id ?? (event.delegation_id !== undefined && event.task_index !== undefined ? JSON.stringify([event.delegation_id, event.task_index]) : undefined)
+    ? (event.child_session_id ??
+      (event.delegation_id !== undefined && event.task_index !== undefined
+        ? JSON.stringify([event.delegation_id, event.task_index])
+        : undefined))
     : event.tool_call_id
   const started = type.endsWith('.started') || type.endsWith('.start')
-  const previous = key === undefined
-    ? (started ? undefined : tools.findLast((tool) => tool.label === name))
-    : tools.find((tool) => tool.id === String(key))
+  const previous =
+    key === undefined
+      ? started
+        ? undefined
+        : tools.findLast((tool) => tool.label === name)
+      : tools.find((tool) => tool.id === String(key))
   const kind = name === 'terminal' ? 'terminal' : /file|patch/.test(name) ? 'file' : 'web'
-  const detail = [event.preview, event.summary, event.task, previous?.output].find((value) => typeof value === 'string' && value.length > 0)
+  const detail = [event.preview, event.summary, event.task, previous?.output].find(
+    (value) => typeof value === 'string' && value.length > 0,
+  )
   const next: LiveTool = {
     id: previous?.id ?? (key === undefined ? createId() : String(key)),
     kind,
     label: name,
     output: typeof detail === 'string' ? detail : '',
-    failed: type === 'tool.failed' || event.error === true || ['error', 'failed', 'failure'].includes(String(event.status)),
+    failed:
+      type === 'tool.failed' ||
+      event.error === true ||
+      ['error', 'failed', 'failure'].includes(String(event.status)),
   }
-  return previous ? tools.map((tool) => tool.id === previous.id ? next : tool) : [...tools, next]
+  return previous ? tools.map((tool) => (tool.id === previous.id ? next : tool)) : [...tools, next]
 }
 
 function applyEvent(turn: LiveTurn, event: Record<string, unknown>) {
   const type = event.event
-  if (type === 'message.delta' && typeof event.delta === 'string') return { ...turn, output: turn.output + event.delta }
+  if (type === 'message.delta' && typeof event.delta === 'string')
+    return { ...turn, output: turn.output + event.delta }
   if (type === 'message.interim' && !event.already_streamed && typeof event.text === 'string') {
     return { ...turn, output: turn.output + event.text + '\n\n' }
   }
@@ -111,7 +148,11 @@ function applyEvent(turn: LiveTurn, event: Record<string, unknown>) {
     return { ...turn, controls: turn.controls.filter((control) => control.key !== key) }
   }
   if (typeof type === 'string' && (type.startsWith('tool.') || type.startsWith('subagent.'))) {
-    const name = type.startsWith('subagent.') ? 'Subagent' : typeof event.tool === 'string' ? event.tool : 'Tool'
+    const name = type.startsWith('subagent.')
+      ? 'Subagent'
+      : typeof event.tool === 'string'
+        ? event.tool
+        : 'Tool'
     return { ...turn, tools: updateTool(turn.tools, event, name, type) }
   }
   return turn
@@ -140,7 +181,9 @@ export function useRunController() {
   const query = useQueryClient()
   const [turns, setTurns] = useState<Record<string, LiveTurn>>({})
   const active = useRef(new Map<string, ActiveRun>())
-  const uncertain = useRef(new Map<string, { key: string; input: string; model?: ModelSelection; mode?: ReasoningMode }>())
+  const uncertain = useRef(
+    new Map<string, { key: string; input: string; model?: ModelSelection; mode?: ReasoningMode }>(),
+  )
 
   useEffect(() => {
     const runs = active.current
@@ -151,15 +194,30 @@ export function useRunController() {
   }, [])
 
   function update(id: string, run: ActiveRun, change: (turn: LiveTurn) => LiveTurn) {
-    setTurns((current) => current[id]?.key === run.key ? { ...current, [id]: change(current[id]) } : current)
+    setTurns((current) =>
+      current[id]?.key === run.key ? { ...current, [id]: change(current[id]) } : current,
+    )
   }
 
   function finish(id: string, run: ActiveRun, status: string, output?: string, error?: string) {
     update(id, run, (turn) => ({
-      ...turn, running: false, stopping: false, controls: [], output: output || turn.output,
-      checking: false, disconnected: false, review: undefined, reviewed: status === 'reviewed',
+      ...turn,
+      running: false,
+      stopping: false,
+      controls: [],
+      output: output || turn.output,
+      checking: false,
+      disconnected: false,
+      review: undefined,
+      reviewed: status === 'reviewed',
       elapsed: (Date.now() - turn.startedAt) / 1000,
-      error: error ?? (status === 'failed' ? 'Hermes could not complete the response.' : status === 'interrupted' ? 'The run was interrupted.' : undefined),
+      error:
+        error ??
+        (status === 'failed'
+          ? 'Hermes could not complete the response.'
+          : status === 'interrupted'
+            ? 'The run was interrupted.'
+            : undefined),
     }))
     if (active.current.get(id) === run) {
       active.current.delete(id)
@@ -182,8 +240,15 @@ export function useRunController() {
       run.reconnectable = !identity
       run.stopRequested = false
       update(id, run, (turn) => ({
-        ...turn, checking: false, running: false, stopping: false, disconnected: false, controls: [],
-        output: status.output || turn.output, error: undefined, review: { canResolve: Boolean(identity) },
+        ...turn,
+        checking: false,
+        running: false,
+        stopping: false,
+        disconnected: false,
+        controls: [],
+        output: status.output || turn.output,
+        error: undefined,
+        review: { canResolve: Boolean(identity) },
       }))
       void query.invalidateQueries({ queryKey: sessionKeys.messages(id) })
       return true
@@ -194,14 +259,25 @@ export function useRunController() {
       return control ? [control] : []
     })
     update(id, run, (turn) => ({
-      ...turn, running: true, checking: false, review: undefined, controls: controls ?? turn.controls,
+      ...turn,
+      running: true,
+      checking: false,
+      review: undefined,
+      controls: controls ?? turn.controls,
     }))
     return false
   }
 
   function pauseTracking(id: string, run: ActiveRun, error: string, running = false) {
     run.reconnectable = true
-    update(id, run, (turn) => ({ ...turn, running, checking: false, disconnected: true, error, controls: [] }))
+    update(id, run, (turn) => ({
+      ...turn,
+      running,
+      checking: false,
+      disconnected: true,
+      error,
+      controls: [],
+    }))
   }
 
   async function stream(id: string, run: ActiveRun, runId: string, pollFirst = false) {
@@ -224,26 +300,58 @@ export function useRunController() {
           }
         }
         if (attempts > 6) {
-          if (missing) finish(id, run, 'unavailable', undefined, 'Hermes no longer reports this run. Check the result before repeating your request.')
-          else pauseTracking(id, run, 'Connection to the run was lost. Check its status before repeating your request.', true)
+          if (missing)
+            finish(
+              id,
+              run,
+              'unavailable',
+              undefined,
+              'Hermes no longer reports this run. Check the result before repeating your request.',
+            )
+          else
+            pauseTracking(
+              id,
+              run,
+              'Connection to the run was lost. Check its status before repeating your request.',
+              true,
+            )
           return
         }
-        if (attempts > 0) await delay(Math.min(500 * 2 ** (attempts - 1), 8000), signal).catch(() => undefined)
+        if (attempts > 0)
+          await delay(Math.min(500 * 2 ** (attempts - 1), 8000), signal).catch(() => undefined)
         if (signal.aborted) return
       }
       try {
         for await (const frame of readSse(runEventsPath(runId), signal, run.cursor)) {
-          if (frame.id !== undefined && run.cursor !== undefined && Number(frame.id) <= Number(run.cursor)) continue
+          if (
+            frame.id !== undefined &&
+            run.cursor !== undefined &&
+            Number(frame.id) <= Number(run.cursor)
+          )
+            continue
           if (frame.id !== undefined) run.cursor = frame.id
           let payload: unknown
-          try { payload = JSON.parse(frame.data) } catch { continue }
+          try {
+            payload = JSON.parse(frame.data)
+          } catch {
+            continue
+          }
           if (!isRecord(payload)) continue
-          const event = { ...payload, event: typeof payload.event === 'string' ? payload.event : frame.event }
+          const event = {
+            ...payload,
+            event: typeof payload.event === 'string' ? payload.event : frame.event,
+          }
           if (event.event.startsWith('run.')) {
             const status = event.event.slice(4)
             if (status === 'unknown') break
             if (terminalStatuses.has(status)) {
-              finish(id, run, status, typeof payload.output === 'string' ? payload.output : undefined, typeof payload.error === 'string' ? payload.error : undefined)
+              finish(
+                id,
+                run,
+                status,
+                typeof payload.output === 'string' ? payload.output : undefined,
+                typeof payload.error === 'string' ? payload.error : undefined,
+              )
               return
             }
           }
@@ -251,7 +359,12 @@ export function useRunController() {
             // Status provides the final answer even if the retained event window has gaps.
             update(id, run, (turn) => ({ ...turn, output: '', tools: [], controls: [] }))
           } else {
-            update(id, run, (turn) => ({ ...applyEvent(turn, event), checking: false, running: true, elapsed: (Date.now() - turn.startedAt) / 1000 }))
+            update(id, run, (turn) => ({
+              ...applyEvent(turn, event),
+              checking: false,
+              running: true,
+              elapsed: (Date.now() - turn.startedAt) / 1000,
+            }))
           }
         }
       } catch (error) {
@@ -283,14 +396,35 @@ export function useRunController() {
     if (active.current.has(id)) return false
     if (restore(id)) return false
     const prior = uncertain.current.get(id)
-    const sameRequest = prior?.input === text && prior.model?.model === model?.model && prior.model?.provider === model?.provider && prior.mode === mode
-    const run: ActiveRun = { key: sameRequest ? prior.key : createId(), stopRequested: false, controller: new AbortController() }
+    const sameRequest =
+      prior?.input === text &&
+      prior.model?.model === model?.model &&
+      prior.model?.provider === model?.provider &&
+      prior.mode === mode
+    const run: ActiveRun = {
+      key: sameRequest ? prior.key : createId(),
+      stopRequested: false,
+      controller: new AbortController(),
+    }
     const signal = run.controller.signal
     active.current.set(id, run)
-    const before = new Set(query.getQueryData<Message[]>(sessionKeys.messages(id))?.map(({ id }) => id))
+    const before = new Set(
+      query.getQueryData<Message[]>(sessionKeys.messages(id))?.map(({ id }) => id),
+    )
     setTurns((current) => ({
       ...current,
-      [id]: { key: run.key, text, output: '', tools: [], controls: [], running: true, stopping: false, accepted: false, startedAt: Date.now(), before },
+      [id]: {
+        key: run.key,
+        text,
+        output: '',
+        tools: [],
+        controls: [],
+        running: true,
+        stopping: false,
+        accepted: false,
+        startedAt: Date.now(),
+        before,
+      },
     }))
     try {
       let started: RunStatus
@@ -333,13 +467,26 @@ export function useRunController() {
     if (active.current.has(id)) return false
     const runId = trackedRun(id)
     if (!runId) return false
-    const run: ActiveRun = { key: createId(), id: runId, stopRequested: false, controller: new AbortController() }
+    const run: ActiveRun = {
+      key: createId(),
+      id: runId,
+      stopRequested: false,
+      controller: new AbortController(),
+    }
     active.current.set(id, run)
     setTurns((current) => ({
       ...current,
       [id]: {
-        key: run.key, output: '', tools: [], controls: [], running: false, stopping: false, accepted: true,
-        checking: true, startedAt: Date.now(), before: new Set(),
+        key: run.key,
+        output: '',
+        tools: [],
+        controls: [],
+        running: false,
+        stopping: false,
+        accepted: true,
+        checking: true,
+        startedAt: Date.now(),
+        before: new Set(),
       },
     }))
     void stream(id, run, runId, true)
@@ -356,7 +503,8 @@ export function useRunController() {
     try {
       const receipt = await resolveUnknownRun(run.id, review.identity, signal)
       if (signal.aborted) return
-      if (receipt.run_id !== run.id || receipt.outcome !== 'interrupted') throw new Error('Hermes did not confirm the review.')
+      if (receipt.run_id !== run.id || receipt.outcome !== 'interrupted')
+        throw new Error('Hermes did not confirm the review.')
       finish(id, run, 'reviewed')
     } catch (error) {
       if (signal.aborted) return
@@ -365,15 +513,23 @@ export function useRunController() {
           const current = await getRun(run.id, signal)
           if (signal.aborted) return
           if (!observeStatus(id, run, current)) void stream(id, run, run.id)
-          if (run.review) update(id, run, (turn) => ({
-            ...turn, review: { canResolve: Boolean(run.review?.identity), error: 'Hermes rejected the review. Check the result again before confirming.' },
-          }))
+          if (run.review)
+            update(id, run, (turn) => ({
+              ...turn,
+              review: {
+                canResolve: Boolean(run.review?.identity),
+                error: 'Hermes rejected the review. Check the result again before confirming.',
+              },
+            }))
           return
         } catch {
           if (signal.aborted) return
         }
       }
-      update(id, run, (turn) => ({ ...turn, review: { canResolve: true, error: errorMessage(error) } }))
+      update(id, run, (turn) => ({
+        ...turn,
+        review: { canResolve: true, error: errorMessage(error) },
+      }))
     } finally {
       review.pending = false
     }
@@ -402,7 +558,11 @@ export function useRunController() {
       } else {
         await respondToClarification(run.id, identity, value)
       }
-      update(id, run, (turn) => ({ ...turn, error: undefined, controls: turn.controls.filter(({ key }) => key !== control.key) }))
+      update(id, run, (turn) => ({
+        ...turn,
+        error: undefined,
+        controls: turn.controls.filter(({ key }) => key !== control.key),
+      }))
     } catch (error) {
       update(id, run, (turn) => ({ ...turn, error: errorMessage(error) }))
     }
@@ -413,7 +573,14 @@ export function useRunController() {
     if (!run?.id || !run.reconnectable) return
     run.reconnectable = false
     run.review = undefined
-    update(id, run, (turn) => ({ ...turn, checking: true, running: false, review: undefined, disconnected: false, error: undefined }))
+    update(id, run, (turn) => ({
+      ...turn,
+      checking: true,
+      running: false,
+      review: undefined,
+      disconnected: false,
+      error: undefined,
+    }))
     void stream(id, run, run.id, true)
   }
 
@@ -422,7 +589,17 @@ export function useRunController() {
     if (pending) void send(id, pending.input, pending.model, pending.mode)
   }
 
-  return { turns, openConversation, send, stop, respond, reconnect, retryAdmission, restore, markReviewed }
+  return {
+    turns,
+    openConversation,
+    send,
+    stop,
+    respond,
+    reconnect,
+    retryAdmission,
+    restore,
+    markReviewed,
+  }
 }
 
 export const RunsContext = createContext<ReturnType<typeof useRunController> | null>(null)

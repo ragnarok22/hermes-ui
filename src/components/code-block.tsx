@@ -37,9 +37,8 @@ export function CodeBlock({ code, language, title }: CodeBlockProps) {
     }
   }, [code, language])
 
-  const result = highlight?.code === code && highlight.language === language
-    ? highlight.result
-    : undefined
+  const result =
+    highlight?.code === code && highlight.language === language ? highlight.result : undefined
 
   return (
     <div className="not-prose min-w-0 overflow-hidden rounded-2xl border border-transparent bg-muted/70">
@@ -47,18 +46,23 @@ export function CodeBlock({ code, language, title }: CodeBlockProps) {
         <span>{title ?? (language === 'text' ? 'Code' : language)}</span>
         <CopyControl text={code} label="Copy code" />
       </div>
-      <pre className="m-0 overflow-x-auto rounded-none bg-transparent p-3 font-mono text-[13px] text-foreground" style={{ backgroundColor: result?.bg, color: result?.fg }}>
+      <pre
+        className="m-0 overflow-x-auto rounded-none bg-transparent p-3 font-mono text-[13px] text-foreground"
+        style={{ backgroundColor: result?.bg, color: result?.fg }}
+      >
         <code className={`language-${language}`}>
-          {result ? result.tokens.map((line, lineIndex) => (
-            <Fragment key={lineIndex}>
-              {lineIndex > 0 && '\n'}
-              {line.map((token) => (
-                <span key={token.offset} style={{ color: token.color }}>
-                  {token.content}
-                </span>
-              ))}
-            </Fragment>
-          )) : code}
+          {result
+            ? result.tokens.map((line, lineIndex) => (
+                <Fragment key={lineIndex}>
+                  {lineIndex > 0 && '\n'}
+                  {line.map((token) => (
+                    <span key={token.offset} style={{ color: token.color }}>
+                      {token.content}
+                    </span>
+                  ))}
+                </Fragment>
+              ))
+            : code}
         </code>
       </pre>
     </div>
