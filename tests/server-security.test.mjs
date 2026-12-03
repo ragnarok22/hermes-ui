@@ -122,3 +122,72 @@ test('blocks a spoofed Host before forwarding and keeps real loopback streaming 
   assert.equal(await allowed.text(), 'data: {}\n\n')
   assert.equal(proxied, 1)
 })
+
+test('forwards only supported task settings to the configured Dashboard profile', async (t) => {
+  const requests = []
+  const dashboard = createServer(async (incoming, outgoing) => {
+    let body = ''
+    for await (const chunk of incoming) body += chunk
+    requests.push({
+      path: incoming.url,
+      method: incoming.method,
+      token: incoming.headers['x-hermes-session-token'],
+      payload: body ? JSON.parse(body) : undefined,
+    })
+    outgoing.writeHead(200, { 'Content-Type': 'application/json' }).end('{}')
+  })
+  dashboard.listen(0, '127.0.0.1')
+  t.after(() => dashboard.close())
+  await once(dashboard, 'listening')
+
+  const app = makeApp({
+    url: new URL('http://127.0.0.1:8642/p/work/'),
+    key: 'fixture-gateway-key',
+    dashboard: {
+      url: new URL(`http://127.0.0.1:${dashboard.address().port}`),
+      token: 'fixture-dashboard-token',
+    },
+  })
+  const id = '123abc456def'
+  const call = (path, method, payload) =>
+    app.request(
+      `http://localhost/hermes/dashboard/api/cron/${path}`,
+      {
+        method,
+        headers: { 'Content-Type': 'application/json', 'X-Hermes-Session-Token': 'client-value' },
+        body: JSON.stringify(payload),
+      },
+      connection('127.0.0.1'),
+    )
+
+  assert.equal((await call('delivery-targets?profile=default', 'GET')).status, 200)
+  const scriptJob = {
+    name: 'Report',
+    schedule: 'weekdays at 9am',
+    no_agent: true,
+    script: 'report.sh',
+  }
+  assert.equal((await call('jobs', 'POST', scriptJob)).status, 200)
+  assert.equal((await call(`jobs/${id}`, 'PUT', { model: null, provider: null })).status, 200)
+  assert.equal(
+    (await call('jobs', 'POST', { ...scriptJob, base_url: 'https://example.test' })).status,
+    400,
+  )
+  assert.equal((await call(`jobs/${id}`, 'PUT', { state: 'running' })).status, 400)
+  assert.equal((await call('jobs/work', 'PUT', { name: 'Renamed' })).status, 404)
+  assert.equal((await call(`jobs/${id}/trigger`, 'POST', {})).status, 404)
+
+  assert.deepEqual(
+    requests.map(({ path, method, payload }) => ({ path, method, payload })),
+    [
+      { path: '/api/cron/delivery-targets?profile=work', method: 'GET', payload: undefined },
+      { path: '/api/cron/jobs?profile=work', method: 'POST', payload: scriptJob },
+      {
+        path: `/api/cron/jobs/${id}?profile=work`,
+        method: 'PUT',
+        payload: { updates: { model: null, provider: null, base_url: null } },
+      },
+    ],
+  )
+  assert.ok(requests.every(({ token }) => token === 'fixture-dashboard-token'))
+})
