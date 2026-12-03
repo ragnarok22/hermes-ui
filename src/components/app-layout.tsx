@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { Sidebar } from '@/components/ui/sidebar'
+import { useRunState } from '@/hooks/use-hermes-runs'
 import { isUpdateAvailable } from '@/lib/update-status'
 import { cn } from '@/lib/utils'
 import { usePreferences } from '@/stores/preferences'
@@ -59,7 +60,8 @@ function subscribeToTheme(change: () => void) {
   return () => media.removeEventListener('change', change)
 }
 
-const sessionTitle = (session: HermesSession) => session.title || session.preview || 'Conversation'
+const sessionTitle = (session: HermesSession, openingPreview?: string) =>
+  session.title || session.preview || openingPreview || 'Conversation'
 const sessionActivity = (session: HermesSession) => session.last_active ?? session.started_at
 
 function collectSessions(pages: { data: HermesSession[] }[], cutoff = -Infinity) {
@@ -89,6 +91,32 @@ function useSessionHistory() {
   const hasMore =
     head.data !== undefined && (older.data ? older.hasNextPage : sessionPageHasMore(head.data))
   return { head, older, hasMore }
+}
+
+function ChatHistoryRow({
+  session,
+  onNavigate,
+}: {
+  session: HermesSession
+  onNavigate?: () => void
+}) {
+  const openingPreview = useRunState((turns) => turns[session.id]?.openingPreview)
+  const title = sessionTitle(session, openingPreview)
+  return (
+    <li className="chat-history-row flex items-center rounded-lg pr-0.5">
+      <NavLink
+        end
+        to={'/c/' + encodeURIComponent(session.id)}
+        onClick={onNavigate}
+        className="relative flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-muted-foreground hover:text-sidebar-foreground focus-visible:-outline-offset-2 aria-[current=page]:font-medium aria-[current=page]:text-sidebar-foreground md:min-h-8"
+        title={title}
+      >
+        <MessageSquare aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.6} />
+        <span className="truncate">{title}</span>
+      </NavLink>
+      <SessionActions id={session.id} title={title} />
+    </li>
+  )
 }
 
 function SidebarNavigation({
@@ -288,8 +316,7 @@ function SidebarContent({
     )
     return {
       sessions: rows.map((session) => ({
-        id: session.id,
-        title: sessionTitle(session),
+        ...session,
         group: sessionActivity(session) >= today ? 'today' : 'recent',
       })),
       reachedCutoff,
@@ -392,26 +419,7 @@ function SidebarContent({
                   </h2>
                   <ul role="list" className="space-y-px">
                     {entries.map((session) => (
-                      <li
-                        className="chat-history-row flex items-center rounded-lg pr-0.5"
-                        key={session.id}
-                      >
-                        <NavLink
-                          end
-                          to={'/c/' + encodeURIComponent(session.id)}
-                          onClick={onNavigate}
-                          className="relative flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-muted-foreground hover:text-sidebar-foreground focus-visible:-outline-offset-2 aria-[current=page]:font-medium aria-[current=page]:text-sidebar-foreground md:min-h-8"
-                          title={session.title}
-                        >
-                          <MessageSquare
-                            aria-hidden="true"
-                            className="size-3.5 shrink-0"
-                            strokeWidth={1.6}
-                          />
-                          <span className="truncate">{session.title}</span>
-                        </NavLink>
-                        <SessionActions id={session.id} title={session.title} />
-                      </li>
+                      <ChatHistoryRow key={session.id} session={session} onNavigate={onNavigate} />
                     ))}
                   </ul>
                 </div>

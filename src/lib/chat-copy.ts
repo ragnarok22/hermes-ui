@@ -30,3 +30,9 @@ export const suggestions = [
 ]
 
 export const jobPlaceholder = 'Check my service uptime every Monday at 9 AM'
+
+export function chatPreview(message?: Pick<UserMessage, 'text' | 'attachments'>) {
+  const text = message?.text.trim() || message?.attachments[0]?.name
+  return text?.replace(/\s+/g, ' ').slice(0, 55).trimEnd()
+}
+import type { UserMessage } from './chat-types.ts'

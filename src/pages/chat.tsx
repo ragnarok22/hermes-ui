@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/dialog'
 import { useRuns, useRunState, type LiveTurn } from '@/hooks/use-hermes-runs'
 import type { RunPrompt } from '@/lib/chat-attachments'
-import { newChatGreetings, suggestions } from '@/lib/chat-copy'
+import { chatPreview, newChatGreetings, suggestions } from '@/lib/chat-copy'
 import { mergeChatActivity } from '@/lib/chat-history'
 import type { AssistantMessage, Message, UserMessage } from '@/lib/chat-types'
 import { isMeteredModel } from '@/lib/model-billing'
@@ -437,8 +437,8 @@ export function Conversation() {
   const firstMessage = messages.data?.find(
     (message): message is UserMessage => message.role === 'user',
   )
-  const preview = firstMessage?.text.trim() || firstMessage?.attachments[0]?.name
-  const title = session.data?.title || preview?.replace(/\s+/g, ' ').slice(0, 55) || 'Conversation'
+  const openingPreview = useRunState((turns) => turns[id]?.openingPreview)
+  const title = session.data?.title || chatPreview(firstMessage) || openingPreview || 'Conversation'
   useConversationTitle(title)
   const { data: catalog } = useModels()
   const selection = useSelectedModel(id)

@@ -166,11 +166,17 @@ export async function refreshSessionAfterRun(query: QueryClient, id: string, ope
   // Hermes can replace the initial title asynchronously, even after the first reply ends.
   for (const wait of [2_000, 5_000, 15_000]) {
     await new Promise<void>((resolve) => setTimeout(resolve, wait))
-    const previous = query.getQueryData<HermesSession>(options.queryKey)
-    if (!previous) return
-    const updated = await query.fetchQuery({ ...options, retry: false }).catch(() => undefined)
-    if (updated && updated.title !== previous.title) updateSessionList(query, updated)
+    if (!query.getQueryData(options.queryKey)) return
+    await refreshSessionTitle(query, id)
   }
+}
+
+export async function refreshSessionTitle(query: QueryClient, id: string) {
+  const session = await query
+    .fetchQuery({ ...sessionQuery(id), retry: false })
+    .catch(() => undefined)
+  // Another detail refetch may have received the title while the sidebar still has an older row.
+  if (session?.title) updateSessionList(query, session)
 }
 
 export function useMessages(id: string) {

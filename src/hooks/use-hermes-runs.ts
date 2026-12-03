@@ -8,6 +8,7 @@ import {
   cacheCreatedSession,
   createSession,
   refreshSessionAfterRun,
+  refreshSessionTitle,
   sessionKeys,
 } from '@/api/sessions'
 import {
@@ -27,6 +28,7 @@ import {
 import { readSse } from '@/api/sse'
 import type { ModelSelection } from '@/api/models'
 import type { RunPrompt } from '@/lib/chat-attachments'
+import { chatPreview } from '@/lib/chat-copy'
 import type { Attachment, Message, ToolCall } from '@/lib/chat-types'
 import { createId } from '@/lib/id'
 import { approvalToolId, denyTool, settleTools, updateTools } from '@/lib/tool-activity'
@@ -46,6 +48,7 @@ export type LiveTurn = {
   key: string
   text?: string
   attachments?: Attachment[]
+  openingPreview?: string
   output: string
   tools: ToolCall[]
   thoughts?: string[]
@@ -424,6 +427,7 @@ export function useRunController() {
       key: run.key,
       text,
       attachments,
+      openingPreview: run.openingTurn ? chatPreview(prompt) : undefined,
       output: '',
       tools: [],
       controls: [],
@@ -448,6 +452,7 @@ export function useRunController() {
       trackRun(id, run.id)
       uncertain.current.delete(id)
       update(id, run, (turn) => ({ ...turn, accepted: true }))
+      if (run.openingTurn) void watchOpeningTitle(id, run)
       if (started.status === 'unknown') {
         void stream(id, run, run.id, true)
         return true
@@ -467,6 +472,15 @@ export function useRunController() {
         if (retryable) update(id, run, (turn) => ({ ...turn, admissionUncertain: true }))
       }
       return false
+    }
+  }
+
+  async function watchOpeningTitle(id: string, run: ActiveRun) {
+    const signal = run.controller.signal
+    for (const wait of [1_000, 2_000, 4_000, 8_000, 15_000, 30_000]) {
+      await delay(wait, signal).catch(() => undefined)
+      if (signal.aborted || active.current.get(id) !== run) return
+      await refreshSessionTitle(query, id)
     }
   }
 
