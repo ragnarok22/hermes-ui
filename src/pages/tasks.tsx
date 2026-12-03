@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUp, CalendarClock, CircleAlert, Clock, Plus, Send, Terminal } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useActionState, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { controlJob, deleteJob, jobsKey, useJobs, type HermesJob } from '@/api/jobs'
 import { PageContent } from '@/components/page-content'
@@ -57,6 +57,101 @@ function TaskError({ job }: { job: HermesJob }) {
   )
 }
 
+function TaskSummary({ job }: { job: HermesJob }) {
+  const timing = typeof job.schedule === 'string' ? { display: job.schedule } : job.schedule
+  const schedule = job.schedule_display || timing?.display || timing?.expr
+  const skills = job.skills ?? (job.skill ? [job.skill] : [])
+
+  return (
+    <div className="min-w-0 flex-[1_1_245px]">
+      <h3 className="text-[15px] font-medium [overflow-wrap:anywhere]">{job.name}</h3>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+        {schedule}
+        {timing?.expr && timing.expr !== schedule && (
+          <code className="rounded-md bg-muted px-1.5 text-xs text-foreground">{timing.expr}</code>
+        )}
+        {job.timezone && (
+          <span className="rounded-md bg-muted px-1.5 text-xs">{job.timezone}</span>
+        )}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        {job.deliver && (
+          <span className="inline-flex min-w-0 items-start gap-1.5">
+            <Send aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+            {job.deliver === 'local' ? 'Local only' : job.deliver}
+          </span>
+        )}
+        {job.no_agent ? (
+          <span className="inline-flex min-w-0 items-start gap-1.5">
+            <Terminal aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
+            {job.script || 'Script only'}
+          </span>
+        ) : (
+          <>
+            {skills.length > 0 && (
+              <span title={skills.join(', ')}>
+                {skills.length} {skills.length === 1 ? 'skill' : 'skills'}
+              </span>
+            )}
+            {job.model && (
+              <span>
+                Pinned: {job.model}
+                {job.provider ? ` · ${job.provider}` : ''}
+              </span>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function TaskRunStatus({ job, running }: { job: HermesJob; running: boolean }) {
+  const next = timestamp(job.next_run_at, job.timezone)
+  const last = timestamp(job.last_run_at, job.timezone)
+  const status = job.last_status ?? ''
+  const result = lastRunLabels[status]
+  const failed = failureStatuses.has(status)
+  const streak = job.failure_streak ?? 0
+  const statusDot = failed ? 'bg-destructive' : status === 'ok' ? 'bg-success' : 'bg-input'
+
+  return (
+    <div className="flex min-w-40 flex-[0_1_185px] flex-col items-start gap-1.5 text-[13px] text-muted-foreground">
+      <p>
+        {job.state === 'completed' ? (
+          'Schedule complete'
+        ) : job.enabled ? (
+          <>
+            Next <span className="text-foreground">{next ?? '—'}</span>
+          </>
+        ) : (
+          'Paused'
+        )}
+      </p>
+      <p className="flex min-w-0 items-start gap-1.5" aria-live="polite">
+        <span
+          aria-hidden="true"
+          className={cn(
+            'mt-1.5 size-2 shrink-0 rounded-full',
+            running ? 'bg-info motion-safe:animate-pulse' : statusDot,
+          )}
+        />
+        {running ? 'Running…' : [result, last].filter(Boolean).join(' · ') || 'No runs yet'}
+      </p>
+      {streak > 0 && (
+        <span
+          className={cn(
+            'rounded-md bg-muted px-1.5 py-0.5 text-xs',
+            streak >= repeatedFailure && 'bg-destructive/10 font-medium text-destructive',
+          )}
+        >
+          {streak} {streak === 1 ? 'failure' : 'failures'} in a row
+        </span>
+      )}
+    </div>
+  )
+}
+
 function ScheduledTaskRow({
   job,
   onEdit,
@@ -76,95 +171,12 @@ function ScheduledTaskRow({
   })
   const running = job.state === 'running' || Boolean(job.live_execution)
   const busy = action.isPending || running
-  const timing = typeof job.schedule === 'string' ? { display: job.schedule } : job.schedule
-  const schedule = job.schedule_display || timing?.display || timing?.expr
-  const next = timestamp(job.next_run_at, job.timezone)
-  const last = timestamp(job.last_run_at, job.timezone)
-  const status = job.last_status ?? ''
-  const result = lastRunLabels[status]
-  const failed = failureStatuses.has(status)
-  const streak = job.failure_streak ?? 0
-  const skills = job.skills ?? (job.skill ? [job.skill] : [])
-  const statusDot = failed ? 'bg-destructive' : status === 'ok' ? 'bg-success' : 'bg-input'
 
   return (
     <li className="px-[18px] py-4 hover:bg-sidebar">
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
-        <div className="min-w-0 flex-[1_1_245px]">
-          <h3 className="text-[15px] font-medium [overflow-wrap:anywhere]">{job.name}</h3>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
-            {schedule}
-            {timing?.expr && timing.expr !== schedule && (
-              <code className="rounded-md bg-muted px-1.5 text-xs text-foreground">
-                {timing.expr}
-              </code>
-            )}
-            {job.timezone && (
-              <span className="rounded-md bg-muted px-1.5 text-xs">{job.timezone}</span>
-            )}
-          </div>
-          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            {job.deliver && (
-              <span className="inline-flex min-w-0 items-start gap-1.5">
-                <Send aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
-                {job.deliver === 'local' ? 'Local only' : job.deliver}
-              </span>
-            )}
-            {job.no_agent ? (
-              <span className="inline-flex min-w-0 items-start gap-1.5">
-                <Terminal aria-hidden="true" className="mt-0.5 size-3 shrink-0" />
-                {job.script || 'Script only'}
-              </span>
-            ) : (
-              <>
-                {skills.length > 0 && (
-                  <span title={skills.join(', ')}>
-                    {skills.length} {skills.length === 1 ? 'skill' : 'skills'}
-                  </span>
-                )}
-                {job.model && (
-                  <span>
-                    Pinned: {job.model}
-                    {job.provider ? ` · ${job.provider}` : ''}
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-        </div>
-        <div className="flex min-w-40 flex-[0_1_185px] flex-col items-start gap-1.5 text-[13px] text-muted-foreground">
-          <p>
-            {job.state === 'completed' ? (
-              'Schedule complete'
-            ) : job.enabled ? (
-              <>
-                Next <span className="text-foreground">{next ?? '—'}</span>
-              </>
-            ) : (
-              'Paused'
-            )}
-          </p>
-          <p className="flex min-w-0 items-start gap-1.5" aria-live="polite">
-            <span
-              aria-hidden="true"
-              className={cn(
-                'mt-1.5 size-2 shrink-0 rounded-full',
-                running ? 'bg-info motion-safe:animate-pulse' : statusDot,
-              )}
-            />
-            {running ? 'Running…' : [result, last].filter(Boolean).join(' · ') || 'No runs yet'}
-          </p>
-          {streak > 0 && (
-            <span
-              className={cn(
-                'rounded-md bg-muted px-1.5 py-0.5 text-xs',
-                streak >= repeatedFailure && 'bg-destructive/10 font-medium text-destructive',
-              )}
-            >
-              {streak} {streak === 1 ? 'failure' : 'failures'} in a row
-            </span>
-          )}
-        </div>
+        <TaskSummary job={job} />
+        <TaskRunStatus job={job} running={running} />
         <div className="flex items-center gap-3">
           <Button
             variant="outline"
@@ -217,10 +229,18 @@ export function TasksPage() {
   const needsAttention = listedJobs.filter(
     (job) => (job.failure_streak ?? 0) >= repeatedFailure,
   ).length
-  const ask = useMutation({
-    mutationFn: (text: string) => openConversation({ text, attachments: [] }),
-    onSuccess: (id) => void navigate('/c/' + encodeURIComponent(id)),
-  })
+  const [askError, ask, asking] = useActionState<Error | null, FormData>(async (_, form) => {
+    const text = form.get('prompt')
+    if (typeof text !== 'string' || !text.trim()) return null
+    try {
+      // The run controller updates chat history on creation and the task list when the run ends.
+      const id = await openConversation({ text, attachments: [] })
+      void navigate('/c/' + encodeURIComponent(id))
+      return null
+    } catch (error) {
+      return error instanceof Error ? error : new Error('Could not create the chat.')
+    }
+  }, null)
 
   return (
     <PageContent
@@ -239,15 +259,16 @@ export function TasksPage() {
       }
     >
       <form
+        action={ask}
         onSubmit={(event) => {
-          event.preventDefault()
-          if (hasDraft && !ask.isPending) ask.mutate(draft)
+          if (!hasDraft || asking) event.preventDefault()
         }}
         className="flex items-center gap-2.5 rounded-[28px] border py-2 pl-[18px] pr-2 shadow-[0_2px_10px_rgba(0,0,0,0.04)] focus-within:border-ring"
       >
         <Clock aria-hidden="true" className="size-[18px] shrink-0 text-muted-foreground" />
         <input
           ref={taskInput}
+          name="prompt"
           aria-label="Describe a task for Hermes"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -258,12 +279,12 @@ export function TasksPage() {
           size="lg"
           className="h-10 rounded-full px-[18px]"
           type="submit"
-          disabled={!hasDraft || ask.isPending}
+          disabled={!hasDraft || asking}
         >
           Ask Hermes
         </Button>
       </form>
-      <RequestState error={ask.error} />
+      <RequestState error={asking ? null : askError} />
       <RequestState loading={jobs.isLoading} error={jobs.error} retry={() => void jobs.refetch()} />
       {needsAttention > 0 && (
         <div
