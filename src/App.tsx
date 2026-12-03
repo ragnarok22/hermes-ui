@@ -1,7 +1,24 @@
+import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { AppLayout } from '@/components/app-layout'
+import { Conversation, NewChat } from '@/pages/chat'
+import { MemoryPage } from '@/pages/memory'
+import { SkillsPage } from '@/pages/skills'
+import { TasksPage } from '@/pages/tasks'
+import { EmptyPage } from '@/components/page-content'
+
 export default function App() {
   return (
-    <main className="grid min-h-dvh place-items-center p-6">
-      <h1 className="text-3xl font-semibold tracking-tight">Hermes UI</h1>
-    </main>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route index element={<NewChat />} />
+          <Route path="c/:id" element={<Conversation />} />
+          <Route path="skills" element={<SkillsPage />} />
+          <Route path="memory" element={<MemoryPage />} />
+          <Route path="tasks" element={<TasksPage />} />
+          <Route path="*" element={<EmptyPage title="Página no encontrada" />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
   )
 }

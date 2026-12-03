@@ -13,6 +13,12 @@ npm run build
 
 Vite requires Node.js 20.19+ or 22.12+.
 
+## Try the demo
+
+Open `/` for a new conversation or `/c/staging-deploy` for a chat with tool activity and an approval. The sidebar also links to Skills, Memory, and Scheduled Tasks.
+
+The demo uses `src/mockup-data.ts` for its fixtures and simulated outcomes. Chat history and changes to skills, memory, and tasks are saved in the current browser. Attachments are represented by their filenames in the demo.
+
 ## Docker
 
 Build and start the production image from the repository root.
@@ -33,5 +39,5 @@ For local testing, run `npm run build` and then `npm run preview`. The service w
 ## Frontend foundation
 
 - Tailwind CSS and shadcn/ui with Radix primitives for buttons, dialogs, dropdown menus, and switches.
-- TanStack Query is configured at the app root for REST data. Zustand is available for interface state as screens are added.
+- TanStack Query is configured at the app root for REST data. Zustand manages interface state and persists local demo changes.
 - `ResponseMarkdown` renders Markdown with GFM support and loads Shiki on demand for fenced code blocks. Unrecognized languages render as plain code.
