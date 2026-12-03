@@ -5,6 +5,20 @@ export function isReasoningMode(value: string): value is ReasoningMode {
   return Object.hasOwn(reasoningLabels, value)
 }
 
+export const newChatGreetings = [
+  'What are we working on today?',
+  'What’s on your mind?',
+  'How can I help today?',
+  'Where should we start?',
+  'What would you like to explore?',
+  'Tell me what you’re working on.',
+  'Got an idea you want to try?',
+  'What can I take off your plate?',
+  'Let’s figure it out together.',
+  'What are you curious about today?',
+  'Ready when you are.',
+]
+
 export const suggestions = [
   {
     label: 'Check my server',

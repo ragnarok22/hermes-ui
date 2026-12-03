@@ -95,9 +95,13 @@ function ScheduledTaskRow({
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
             {schedule}
             {timing?.expr && timing.expr !== schedule && (
-              <code className="rounded-md bg-muted px-1.5 text-xs text-foreground">{timing.expr}</code>
+              <code className="rounded-md bg-muted px-1.5 text-xs text-foreground">
+                {timing.expr}
+              </code>
             )}
-            {job.timezone && <span className="rounded-md bg-muted px-1.5 text-xs">{job.timezone}</span>}
+            {job.timezone && (
+              <span className="rounded-md bg-muted px-1.5 text-xs">{job.timezone}</span>
+            )}
           </div>
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
             {job.deliver && (
@@ -114,34 +118,70 @@ function ScheduledTaskRow({
             ) : (
               <>
                 {skills.length > 0 && (
-                  <span title={skills.join(', ')}>{skills.length} {skills.length === 1 ? 'skill' : 'skills'}</span>
+                  <span title={skills.join(', ')}>
+                    {skills.length} {skills.length === 1 ? 'skill' : 'skills'}
+                  </span>
                 )}
-                {job.model && <span>Pinned: {job.model}{job.provider ? ` · ${job.provider}` : ''}</span>}
+                {job.model && (
+                  <span>
+                    Pinned: {job.model}
+                    {job.provider ? ` · ${job.provider}` : ''}
+                  </span>
+                )}
               </>
             )}
           </div>
         </div>
         <div className="flex min-w-40 flex-[0_1_185px] flex-col items-start gap-1.5 text-[13px] text-muted-foreground">
           <p>
-            {job.state === 'completed' ? 'Schedule complete' : job.enabled ? (
-              <>Next <span className="text-foreground">{next ?? '—'}</span></>
-            ) : 'Paused'}
+            {job.state === 'completed' ? (
+              'Schedule complete'
+            ) : job.enabled ? (
+              <>
+                Next <span className="text-foreground">{next ?? '—'}</span>
+              </>
+            ) : (
+              'Paused'
+            )}
           </p>
           <p className="flex min-w-0 items-start gap-1.5" aria-live="polite">
-            <span aria-hidden="true" className={cn('mt-1.5 size-2 shrink-0 rounded-full', running ? 'bg-info motion-safe:animate-pulse' : statusDot)} />
+            <span
+              aria-hidden="true"
+              className={cn(
+                'mt-1.5 size-2 shrink-0 rounded-full',
+                running ? 'bg-info motion-safe:animate-pulse' : statusDot,
+              )}
+            />
             {running ? 'Running…' : [result, last].filter(Boolean).join(' · ') || 'No runs yet'}
           </p>
           {streak > 0 && (
-            <span className={cn('rounded-md bg-muted px-1.5 py-0.5 text-xs', streak >= repeatedFailure && 'bg-destructive/10 font-medium text-destructive')}>
+            <span
+              className={cn(
+                'rounded-md bg-muted px-1.5 py-0.5 text-xs',
+                streak >= repeatedFailure && 'bg-destructive/10 font-medium text-destructive',
+              )}
+            >
               {streak} {streak === 1 ? 'failure' : 'failures'} in a row
             </span>
           )}
         </div>
         <div className="flex items-center gap-3">
-          <Button variant="outline" size="lg" className="rounded-full font-normal" disabled={busy} aria-label={'Run now: ' + job.name} onClick={() => action.mutate('run')}>
+          <Button
+            variant="outline"
+            size="lg"
+            className="rounded-full font-normal"
+            disabled={busy}
+            aria-label={'Run now: ' + job.name}
+            onClick={() => action.mutate('run')}
+          >
             Run now
           </Button>
-          <Switch aria-label={'Enable ' + job.name} checked={job.enabled} disabled={busy} onCheckedChange={(enabled) => action.mutate(enabled ? 'resume' : 'pause')} />
+          <Switch
+            aria-label={'Enable ' + job.name}
+            checked={job.enabled}
+            disabled={busy}
+            onCheckedChange={(enabled) => action.mutate(enabled ? 'resume' : 'pause')}
+          />
           <RenameDeleteActions
             kind="task"
             name={job.name}
@@ -174,7 +214,9 @@ export function TasksPage() {
   const listedJobs = jobs.data ?? []
   const hasJobs = listedJobs.length > 0
   const showEmpty = !hasJobs && jobs.isSuccess
-  const needsAttention = listedJobs.filter((job) => (job.failure_streak ?? 0) >= repeatedFailure).length
+  const needsAttention = listedJobs.filter(
+    (job) => (job.failure_streak ?? 0) >= repeatedFailure,
+  ).length
   const ask = useMutation({
     mutationFn: (text: string) => openConversation({ text, attachments: [] }),
     onSuccess: (id) => void navigate('/c/' + encodeURIComponent(id)),
@@ -186,7 +228,11 @@ export function TasksPage() {
       title="Scheduled tasks"
       description="Set up recurring work and see how your latest runs went."
       action={
-        <Button size="lg" className="rounded-full" onClick={(event) => setEditor({ trigger: event.currentTarget })}>
+        <Button
+          size="lg"
+          className="rounded-full"
+          onClick={(event) => setEditor({ trigger: event.currentTarget })}
+        >
           <Plus aria-hidden="true" />
           New task
         </Button>
@@ -208,17 +254,27 @@ export function TasksPage() {
           placeholder="Describe a task…"
           className="min-w-0 flex-1 bg-transparent placeholder:text-muted-foreground/75 focus-visible:outline-none"
         />
-        <Button size="lg" className="h-10 rounded-full px-[18px]" type="submit" disabled={!hasDraft || ask.isPending}>
+        <Button
+          size="lg"
+          className="h-10 rounded-full px-[18px]"
+          type="submit"
+          disabled={!hasDraft || ask.isPending}
+        >
           Ask Hermes
         </Button>
       </form>
       <RequestState error={ask.error} />
       <RequestState loading={jobs.isLoading} error={jobs.error} retry={() => void jobs.refetch()} />
       {needsAttention > 0 && (
-        <div role="status" className="flex items-start gap-2.5 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm">
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm"
+        >
           <CircleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive" />
           <p>
-            <span className="font-medium">{needsAttention} {needsAttention === 1 ? 'task has' : 'tasks have'} failed repeatedly.</span>{' '}
+            <span className="font-medium">
+              {needsAttention} {needsAttention === 1 ? 'task has' : 'tasks have'} failed repeatedly.
+            </span>{' '}
             <span className="text-muted-foreground">Open the last error for details.</span>
           </p>
         </div>
@@ -226,12 +282,20 @@ export function TasksPage() {
       {hasJobs && (
         <section className="overflow-hidden rounded-2xl border" aria-labelledby="task-list-heading">
           <div className="flex items-center justify-between gap-2 border-b bg-sidebar/60 px-[18px] py-3">
-            <h2 id="task-list-heading" className="text-sm font-medium">Tasks</h2>
-            <span className="text-xs tabular-nums text-muted-foreground">{listedJobs.filter(({ enabled }) => enabled).length} active</span>
+            <h2 id="task-list-heading" className="text-sm font-medium">
+              Tasks
+            </h2>
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {listedJobs.filter(({ enabled }) => enabled).length} active
+            </span>
           </div>
           <ul className="divide-y divide-border">
             {listedJobs.map((job) => (
-              <ScheduledTaskRow key={job.id} job={job} onEdit={(trigger) => setEditor({ job, trigger })} />
+              <ScheduledTaskRow
+                key={job.id}
+                job={job}
+                onEdit={(trigger) => setEditor({ job, trigger })}
+              />
             ))}
           </ul>
         </section>
@@ -266,7 +330,11 @@ export function TasksPage() {
         </section>
       )}
       {editor && (
-        <TaskEditor job={editor.job} trigger={editor.trigger} onClose={() => setEditor(undefined)} />
+        <TaskEditor
+          job={editor.job}
+          trigger={editor.trigger}
+          onClose={() => setEditor(undefined)}
+        />
       )}
     </PageContent>
   )

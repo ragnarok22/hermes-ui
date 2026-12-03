@@ -21,11 +21,25 @@ import {
 } from '@/components/ui/dialog'
 import { useRuns, useRunState, type LiveTurn } from '@/hooks/use-hermes-runs'
 import type { RunPrompt } from '@/lib/chat-attachments'
-import { suggestions } from '@/lib/chat-copy'
+import { newChatGreetings, suggestions } from '@/lib/chat-copy'
 import type { AssistantMessage, Message, UserMessage } from '@/lib/chat-types'
 import { isMeteredModel } from '@/lib/model-billing'
 import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
 import { conversationPageTitle, homePageTitle } from '../../shared/page-metadata.ts'
+
+const greetingStorageKey = 'hermes-ui:new-chat-greeting'
+let lastGreeting = ''
+
+function getNextGreeting() {
+  let previous = lastGreeting
+  try {
+    previous ||= sessionStorage.getItem(greetingStorageKey) ?? ''
+  } catch {
+    // The page can rotate greetings without browser storage.
+  }
+  const previousIndex = newChatGreetings.indexOf(previous)
+  return newChatGreetings[(previousIndex + 1) % newChatGreetings.length]
+}
 
 export function NewChat() {
   const location = useLocation()
@@ -38,6 +52,7 @@ export function NewChat() {
 }
 
 function NewChatForm({ initialDraft }: { initialDraft: string }) {
+  const [greeting] = useState(getNextGreeting)
   const [draft, setDraft] = useState(initialDraft)
   const [error, setError] = useState<Error>()
   const [creating, setCreating] = useState(false)
@@ -46,6 +61,15 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
   const selection = useSelectedModel()
   const selectModel = useModelSelection((state) => state.select)
   const navigate = useNavigate()
+
+  useEffect(() => {
+    lastGreeting = greeting
+    try {
+      sessionStorage.setItem(greetingStorageKey, greeting)
+    } catch {
+      // The last greeting is still available in memory until the page reloads.
+    }
+  }, [greeting])
 
   async function openChat(prompt: RunPrompt) {
     if (!prompt.attachments.length && !pendingSession.current)
@@ -67,7 +91,7 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5">
         <div className="mx-auto flex min-h-full max-w-[760px] flex-col justify-center gap-7 pb-[max(40px,env(safe-area-inset-bottom))] pt-5 sm:pb-20">
           <h1 className="text-center text-[26px] font-medium tracking-tight sm:text-[30px]">
-            What are we working on today?
+            {greeting}
           </h1>
           <Composer
             hero
