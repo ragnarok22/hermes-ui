@@ -7,6 +7,7 @@ import { Hono } from 'hono'
 import { configure, loopback } from './config.mjs'
 import { isAllowedConnection, secureResponse } from './request-security.mjs'
 import { isConfigured, setupRoutes } from './setup.mjs'
+import { updateRoutes } from './updates.mjs'
 
 const requestHeaders = [
   'Accept',
@@ -150,6 +151,7 @@ export function createApp(config, setupToken) {
   }
   app.use('/ui-api/*', sameOrigin)
   setupRoutes(app, config, setupToken)
+  updateRoutes(app)
   app.all('/ui-api/*', (c) => c.notFound())
 
   app.use('/hermes/*', sameOrigin)

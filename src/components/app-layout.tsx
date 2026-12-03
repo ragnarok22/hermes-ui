@@ -42,6 +42,8 @@ const navClasses =
 const sidebarNavClasses = cn(navClasses, 'overflow-hidden [&>svg]:shrink-0')
 const sidebarLabelClasses =
   'group-data-[collapsible=icon]/sidebar:opacity-0 motion-safe:transition-opacity motion-safe:duration-150'
+const themeIconClasses =
+  'col-start-1 row-start-1 motion-safe:transition-[rotate,opacity] motion-safe:duration-200 motion-safe:ease-in-out'
 const activeNav = ({ isActive }: { isActive: boolean }) =>
   cn(sidebarNavClasses, isActive && 'bg-accent font-medium')
 const groups = [
@@ -211,7 +213,18 @@ function SidebarFooter({
         onClick={() => toggleTheme(!dark)}
         className="absolute right-2.5 bottom-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
       >
-        {dark ? <Sun /> : <Moon />}
+        <span aria-hidden="true" className="grid">
+          <span
+            className={cn(themeIconClasses, dark ? 'rotate-0 opacity-100' : '-rotate-75 opacity-0')}
+          >
+            <Sun />
+          </span>
+          <span
+            className={cn(themeIconClasses, dark ? 'rotate-75 opacity-0' : 'rotate-0 opacity-100')}
+          >
+            <Moon />
+          </span>
+        </span>
       </Button>
     </div>
   )

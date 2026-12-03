@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import packageInfo from './package.json' with { type: 'json' }
 import securityHeaders from './server/security-headers.json' with { type: 'json' }
 
 export default defineConfig(({ mode }) => {
@@ -14,6 +15,11 @@ export default defineConfig(({ mode }) => {
     changeOrigin: false,
   }
   return {
+    define: {
+      __HERMES_UI_VERSION__: JSON.stringify(
+        process.env.HERMES_UI_BUILD_VERSION || packageInfo.version,
+      ),
+    },
     server: {
       headers: securityHeaders,
       proxy: { '/hermes': proxy, '/ui-api': proxy },

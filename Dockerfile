@@ -9,6 +9,7 @@ COPY server/security-headers.json ./server/
 COPY public/ ./public/
 COPY src/ ./src/
 ARG VITE_USE_MOCKS=false
+ARG HERMES_UI_BUILD_VERSION
 RUN npm run build
 
 FROM node:24-alpine AS runtime
