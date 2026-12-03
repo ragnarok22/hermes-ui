@@ -65,7 +65,7 @@ export function TaskEditor({
   const scheduleHint = useId()
   const deliveryHint = useId()
   const targets = useJobDeliveryTargets()
-  const advanced = targets.isSuccess
+  const advanced = targets.data !== undefined
   const scriptOnly = Boolean(draft.no_agent)
   const installed = useSkills(!scriptOnly)
   const models = useModels(advanced && !scriptOnly)
@@ -119,7 +119,7 @@ export function TaskEditor({
   const needsDashboard = ['no_agent', 'script', 'model', 'provider'].some((key) =>
     Object.hasOwn(changes, key),
   )
-  const needsScript = scriptOnly && !script
+  const needsScript = scriptOnly && !script && (!initial.no_agent || 'script' in changes)
   const needsPrompt =
     !scriptOnly &&
     !fields.prompt &&
@@ -128,19 +128,23 @@ export function TaskEditor({
   const invalidScriptDelivery =
     scriptOnly &&
     (!initial.no_agent || 'deliver' in changes) &&
-    /(?:^|,)\s*(?:inbox|bot-chat(?=:|,|$))\s*(?=[:,]|$)/i.test(deliver)
+    deliver.split(',').some((target) => {
+      const [destination] = target.trim().toLowerCase().split(':')
+      return destination === 'inbox' || destination === 'bot-chat'
+    })
   const canSave =
     Boolean(name && schedule && Object.keys(changes).length) &&
     !(submit.isPending || needsScript || needsPrompt || invalidScriptDelivery) &&
     (!needsDashboard || advanced)
 
-  const currentModel = draft.model
-    ? modelKey({ provider: draft.provider ?? '', model: draft.model })
+  const selectedModel = draft.model
+  const currentModel = selectedModel
+    ? modelKey({ provider: draft.provider ?? '', model: selectedModel })
     : ''
   const providers = (models.data?.providers ?? []).filter(({ models }) => models.length)
   const missingModel =
-    currentModel &&
-    !providers.some(({ slug, models }) => draft.provider === slug && models.includes(draft.model!))
+    selectedModel &&
+    !providers.some(({ slug, models }) => draft.provider === slug && models.includes(selectedModel))
 
   return (
     <Dialog
@@ -235,7 +239,7 @@ export function TaskEditor({
                   Script file
                   <input
                     className={fieldClass}
-                    required
+                    required={!initial.no_agent}
                     readOnly={!advanced}
                     placeholder="report.sh"
                     value={draft.script ?? ''}

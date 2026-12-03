@@ -161,9 +161,14 @@ function dashboardRoutes(app, config) {
     ) {
       return c.json({ error: 'Only scheduled task settings can be saved here.' }, 400)
     }
+    // An endpoint override belongs to the old model pin. Clear it when changing that pin.
+    const updates =
+      Object.hasOwn(fields, 'model') || Object.hasOwn(fields, 'provider')
+        ? { ...fields, base_url: null }
+        : fields
     return send(c, id ? `${cronPath}/${id}` : cronPath, {
       search: cronSearch,
-      payload: id ? { updates: fields } : fields,
+      payload: id ? { updates } : fields,
     })
   }
   app.post('/hermes/dashboard/api/cron/jobs', (c) => writeCronJob(c))

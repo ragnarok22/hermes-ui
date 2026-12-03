@@ -2,6 +2,8 @@
 
 Use a recent [Hermes Agent](https://hermes-agent.nousresearch.com/docs/getting-started/quickstart) installation with a configured model provider. The recommended install uses [Docker](https://docs.docker.com/get-docker/) with Docker Compose v2.24.4 or later. For development or a local build, see [Node.js](#nodejs).
 
+Keep the [Hermes gateway running with its API enabled](#enable-the-hermes-api). It handles scheduled tasks, including schedules, time zones, skills, delivery, and run status. To create or edit script-only tasks or choose a model per task, also run the [Hermes Dashboard](#optional-dashboard-connection) for the same profile and connect it to Hermes UI.
+
 ## When Hermes installs the UI
 
 1. Configure Hermes UI for the active Hermes profile. Use the published [Docker image](#docker) when Docker Compose can reach the gateway, or use the [Node.js setup](#nodejs).
@@ -148,11 +150,16 @@ A JSON capabilities response confirms that the proxy reached the gateway with it
 
 - Open **New chat** and send a short message to verify that the reply streams. The sidebar lists previous sessions.
 - Open **Skills** to see the installed skills. The optional Dashboard connection enables changes and catalog search.
-- Open **Scheduled tasks** to see and manage jobs. Creating a task opens a chat for Hermes to interpret the schedule. The agent needs its cron tool enabled to create the job.
+- Open **Scheduled tasks → New task** to set a schedule, time zone, skills, and delivery target. With the Dashboard connected, the editor also shows **Run a script only** and a **Model** picker. Choose **Ask Hermes** to describe a task in chat instead; that path requires Hermes's cron tool. The task list shows run status, the last error, and consecutive execution failures when the gateway reports them.
 
-## Optional Skills management
+## Optional Dashboard connection
 
-The UI server can use an existing private Dashboard that supports deployment session-token authentication. Keep the Dashboard bound to loopback when running it on the same host with `hermes dashboard --no-open --host 127.0.0.1 --port 9119`. Provision a Dashboard token separately from the gateway key using the [Hermes Dashboard session-token instructions](https://hermes-agent.nousresearch.com/docs/user-guide/features/web-dashboard#deployment-session-token-provider-token-only-deployments).
+The UI server can use an existing private Dashboard that supports deployment session-token authentication. Connect the Dashboard for the **same Hermes profile as the gateway**.
+
+- Default profile: `hermes dashboard --no-open --host 127.0.0.1 --port 9119`
+- Named profile on a dedicated gateway: `hermes --profile <name> dashboard --isolated --no-open --host 127.0.0.1 --port 9119`
+
+Provision a Dashboard token separately from the gateway key using the [Hermes Dashboard session-token instructions](https://hermes-agent.nousresearch.com/docs/user-guide/features/web-dashboard#deployment-session-token-provider-token-only-deployments).
 
 Once the Dashboard accepts that token, add both settings to the UI server's environment. For Docker, use the Dashboard URL as seen from the container, add the settings to `.env.docker`, and run `docker compose up -d` to apply them. For Node.js, restart the server.
 
@@ -161,7 +168,14 @@ HERMES_DASHBOARD_URL=http://127.0.0.1:9119
 HERMES_DASHBOARD_TOKEN=<dashboard-deployment-session-token>
 ```
 
-Hermes UI sends this secret from the server in `X-Hermes-Session-Token`. Confirm the connection with `curl -fsS http://127.0.0.1:8080/hermes/dashboard/api/skills`. If the Dashboard rejects the token, leave both settings unset to use the read-only skills list from the gateway.
+Hermes UI sends this secret from the server in `X-Hermes-Session-Token`. Verify the connection for Skills and scheduled tasks:
+
+```sh
+curl -fsS http://127.0.0.1:8080/hermes/dashboard/api/skills
+curl -fsS http://127.0.0.1:8080/hermes/dashboard/api/cron/delivery-targets
+```
+
+The delivery check should return a JSON object with `targets`. Script-only tasks reference an existing file in the selected profile's `scripts` directory. Keep the Dashboard running to change scripts or model pins from Hermes UI. With only the gateway connected, you can still manage the basic task settings and view existing script and model settings.
 
 ## Optional read-only Memory
 
