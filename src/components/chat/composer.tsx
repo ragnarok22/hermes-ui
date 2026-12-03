@@ -50,6 +50,7 @@ export function Composer({
     setDraft(draft ? draft + ' ' + words : words)
     textarea.current?.focus()
   })
+  const dictationLabel = dictation.active ? 'Stop dictation' : 'Dictate message'
 
   useLayoutEffect(() => {
     const input = textarea.current
@@ -129,86 +130,81 @@ export function Composer({
         placeholder="Ask Hermes anything"
         className="max-h-[180px] w-full resize-none bg-transparent py-1.5 text-base leading-normal outline-none placeholder:text-muted-foreground/75 focus-visible:outline-none"
       />
-      <input
-        ref={fileInput}
-        type="file"
-        multiple
-        className="hidden"
-        aria-label="Select files"
-        onChange={(event) => {
-          const files = Array.from(event.target.files ?? [], (file) => ({
-            id: createId(),
-            name: file.name,
-          }))
-          setAttachments((current) => [...current, ...files])
-          event.target.value = ''
-        }}
-      />
-      <div className="flex items-center justify-between gap-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span
-            className="inline-flex"
-            title={useMocks ? undefined : 'File attachments are currently unavailable.'}
-          >
+      <div className="flex items-center gap-1.5">
+        {useMocks && (
+          <>
+            <input
+              ref={fileInput}
+              type="file"
+              multiple
+              className="hidden"
+              aria-label="Select files"
+              onChange={(event) => {
+                const files = Array.from(event.target.files ?? [], (file) => ({
+                  id: createId(),
+                  name: file.name,
+                }))
+                setAttachments((current) => [...current, ...files])
+                event.target.value = ''
+              }}
+            />
             <Button
               type="button"
               variant="outline"
               size="icon-lg"
               className="rounded-full"
               aria-label="Attach file"
-              disabled={!useMocks}
               onClick={() => fileInput.current?.click()}
             >
               <Plus className="size-[18px]" />
             </Button>
-          </span>
-          {reasoning && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="lg"
-                  className="rounded-full px-3"
-                  aria-label={'Reasoning mode: ' + reasoningLabels[mode]}
-                >
-                  <Zap />
-                  {reasoningLabels[mode]}
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuRadioGroup
-                  value={mode}
-                  onValueChange={(value) => {
-                    if (isReasoningMode(value)) setMode(value)
-                  }}
-                >
-                  {Object.entries(reasoningLabels).map(([id, label]) => (
-                    <DropdownMenuRadioItem key={id} value={id}>
-                      {label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+          </>
+        )}
+        {reasoning && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="lg"
+                className="rounded-full px-3"
+                aria-label={'Reasoning mode: ' + reasoningLabels[mode]}
+              >
+                <Zap />
+                {reasoningLabels[mode]}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuRadioGroup
+                value={mode}
+                onValueChange={(value) => {
+                  if (isReasoningMode(value)) setMode(value)
+                }}
+              >
+                {Object.entries(reasoningLabels).map(([id, label]) => (
+                  <DropdownMenuRadioItem key={id} value={id}>
+                    {label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {dictation.supported && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-lg"
+              className="rounded-full"
+              title={dictationLabel}
+              aria-label={dictationLabel}
+              aria-pressed={dictation.active}
+              onClick={dictation.toggle}
+            >
+              {dictation.active ? <Square /> : <Mic className="size-[18px]" />}
+            </Button>
           )}
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-lg"
-            className="rounded-full"
-            title={
-              dictation.supported ? 'Dictate message' : 'Dictation is unavailable in this browser'
-            }
-            aria-label={dictation.active ? 'Stop dictation' : 'Dictate message'}
-            aria-pressed={dictation.active}
-            disabled={!dictation.supported}
-            onClick={dictation.toggle}
-          >
-            {dictation.active ? <Square /> : <Mic className="size-[18px]" />}
-          </Button>
           {busy ? (
             <Button
               type="button"
