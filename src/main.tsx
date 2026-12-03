@@ -3,7 +3,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ApiError } from '@/api/client'
 import './index.css'
-import App from './App.tsx'
+import App from './app.tsx'
 
 const queryClient = new QueryClient({ defaultOptions: { queries: {
   retry: (count, error) => count < 2 && error instanceof ApiError && error.retryable,
