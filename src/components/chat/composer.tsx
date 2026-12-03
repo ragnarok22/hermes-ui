@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 import { isReasoningMode, reasoningLabels } from '@/lib/chat-copy'
 import type { Attachment, Prompt } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
+import { ChatCost } from './chat-cost'
 import { useDictation } from './dictation'
 
 type Props = {
@@ -22,6 +23,7 @@ type Props = {
   busy?: boolean
   blocked?: boolean
   stopping?: boolean
+  estimatedCost?: number | null
   draft: string
   setDraft: Dispatch<SetStateAction<string>>
   onSend: (prompt: Prompt) => boolean | Promise<boolean>
@@ -33,6 +35,7 @@ export function Composer({
   busy,
   blocked,
   stopping,
+  estimatedCost,
   draft,
   setDraft,
   onSend,
@@ -86,6 +89,7 @@ export function Composer({
         hero ? 'py-3 pl-[18px]' : 'py-2.5 pl-4',
       )}
     >
+      <ChatCost estimate={estimatedCost} />
       {attachments.length > 0 && (
         <ul aria-label="Attachments" className="flex flex-wrap gap-2 px-0.5 pt-0.5">
           {attachments.map((file) => (

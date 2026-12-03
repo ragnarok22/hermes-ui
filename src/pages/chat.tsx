@@ -2,6 +2,7 @@ import { Share } from 'lucide-react'
 import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useHref, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMocks } from '@/api/client'
+import { useModels } from '@/api/models'
 import { useMessages, useSession } from '@/api/sessions'
 import { TopBar } from '@/components/app-layout'
 import { Composer } from '@/components/chat/composer'
@@ -21,6 +22,7 @@ import {
 } from '@/components/ui/dialog'
 import { useRuns, useRunState, type LiveTurn } from '@/hooks/use-hermes-runs'
 import { suggestions } from '@/lib/chat-copy'
+import { isMeteredModel } from '@/lib/model-billing'
 import type { Message, Prompt, Session } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
 import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
@@ -153,26 +155,6 @@ function ShareChatDetails({ id, messages }: { id: string; messages: Message[] })
         <CopyControl text={transcript} label="Copy transcript" visibleLabel />
       </div>
     </>
-  )
-}
-
-const usd = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 4,
-})
-
-function ChatCost({ estimate }: { estimate?: number | null }) {
-  const hasEstimate = typeof estimate === 'number' && Number.isFinite(estimate) && estimate >= 0
-  const amount = hasEstimate
-    ? estimate > 0 && estimate < 0.0001
-      ? '<' + usd.format(0.0001)
-      : usd.format(estimate)
-    : undefined
-  return (
-    <p className="mt-2 text-center text-xs tabular-nums text-muted-foreground" role="status">
-      {amount ? <>Estimated chat cost · {amount} USD</> : 'Estimated chat cost unavailable'}
-    </p>
   )
 }
 
@@ -391,6 +373,7 @@ function ChatThread({
             busy={busy}
             blocked={blocked}
             stopping={turn?.stopping}
+            estimatedCost={estimatedCost}
             onSend={submit}
             onStop={() => {
               if (useMocks) stop(session.id)
@@ -401,9 +384,6 @@ function ChatThread({
             <p className="mt-2 text-center text-xs text-muted-foreground">
               Demo mode · simulated messages and actions
             </p>
-          )}
-          {!useMocks && (session.messages.length > 0 || estimatedCost != null) && (
-            <ChatCost estimate={estimatedCost} />
           )}
         </div>
       </div>
@@ -430,6 +410,8 @@ const emptyMessages: Message[] = []
 function LiveConversation({ id }: { id: string }) {
   const session = useSession(id)
   const messages = useMessages(id)
+  const { data: catalog } = useModels()
+  const selection = useSelectedModel(id)
   const error =
     (session.data ? undefined : session.error) ?? (messages.data ? undefined : messages.error)
   if (session.isLoading || messages.isLoading || error)
@@ -456,5 +438,8 @@ function LiveConversation({ id }: { id: string }) {
     group: 'recent',
     messages: messages.data ?? emptyMessages,
   }
-  return <ChatThread key={id} session={view} estimatedCost={session.data.estimated_cost_usd} />
+  const estimatedCost = isMeteredModel(catalog, selection, session.data.model)
+    ? session.data.estimated_cost_usd
+    : undefined
+  return <ChatThread key={id} session={view} estimatedCost={estimatedCost} />
 }

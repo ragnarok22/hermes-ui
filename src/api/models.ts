@@ -10,11 +10,15 @@ export type ModelPricing = {
   free?: boolean
 }
 
-type ModelInventory = ModelSelection & {
+export type ModelInventory = ModelSelection & {
   providers: Array<{
     slug: string
     name: string
     models: string[]
+    source?: string
+    auth_type?: string
+    authenticated?: boolean
+    plan_usage?: object
     pricing?: Record<string, ModelPricing>
     pricing_pending?: boolean
   }>
