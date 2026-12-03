@@ -134,7 +134,7 @@ export const ChatMessage = memo(function ChatMessage({ message }: { message: Mes
       {message.activity && <ToolActivity {...message.activity} />}
       {message.text && (
         <>
-          <ResponseMarkdown text={message.text} />
+          <ResponseMarkdown text={message.text} sources={message.sources} />
           <div className="-ml-2 flex gap-0.5">
             <CopyControl text={message.text} label="Copy response" />
           </div>

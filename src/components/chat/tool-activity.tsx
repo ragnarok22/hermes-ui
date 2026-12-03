@@ -1,4 +1,14 @@
-import { Activity, Bot, CircleX, FileText, Globe, Terminal, Wrench } from 'lucide-react'
+import {
+  Activity,
+  Bot,
+  Brain,
+  CircleX,
+  FileText,
+  Globe,
+  MessageSquareText,
+  Terminal,
+  Wrench,
+} from 'lucide-react'
 import { memo, useState } from 'react'
 import { CodeBlock } from '@/components/code-block'
 import {
@@ -12,7 +22,7 @@ import {
   TraceTitle,
 } from '@/components/ui/trace'
 import type { ChatActivity, ToolCall } from '@/lib/chat-types'
-import { describeToolError } from '@/lib/tool-activity'
+import { describeToolError, toolInputTitle } from '@/lib/tool-activity'
 
 const toolIcons = { terminal: Terminal, file: FileText, web: Globe, subagent: Bot, tool: Wrench }
 const statusLabels = {
@@ -28,7 +38,7 @@ const internalFrame = /(?:node_modules|node:internal|site-packages)/
 function ToolRow({ tool, running }: { tool: ToolCall; running: boolean }) {
   const status = !running && tool.status === 'running' ? 'unconfirmed' : tool.status
   const error = status === 'failed' && tool.output ? describeToolError(tool.output) : undefined
-  const detail = error?.title || tool.input?.trim().split(/\r?\n/, 1)[0]
+  const detail = error?.title || toolInputTitle(tool.input)
   const Icon = status === 'failed' ? CircleX : toolIcons[tool.kind]
   const line = (
     <TraceLine
@@ -88,7 +98,45 @@ function ToolRow({ tool, running }: { tool: ToolCall; running: boolean }) {
   )
 }
 
-export const ToolActivity = memo(function ToolActivity({ running, seconds, tools }: ChatActivity) {
+function ActivityText({
+  label,
+  icon: Icon,
+  entries,
+}: {
+  label: string
+  icon: typeof Brain
+  entries: string[]
+}) {
+  return (
+    <TraceCollapsible>
+      <TraceCollapsibleTrigger>
+        <TraceLine>
+          <TraceIcon>
+            <Icon />
+          </TraceIcon>
+          <TraceTitle>{label}</TraceTitle>
+        </TraceLine>
+      </TraceCollapsibleTrigger>
+      <TraceCollapsibleContent>
+        <p
+          aria-label={label}
+          tabIndex={0}
+          className="max-h-64 overflow-auto rounded-lg bg-muted/70 p-3 text-sm whitespace-pre-wrap wrap-anywhere"
+        >
+          {entries.join('\n\n')}
+        </p>
+      </TraceCollapsibleContent>
+    </TraceCollapsible>
+  )
+}
+
+export const ToolActivity = memo(function ToolActivity({
+  running,
+  seconds,
+  tools,
+  thoughts,
+  updates,
+}: ChatActivity) {
   const [open, setOpen] = useState<boolean>()
   const failed = tools.filter((tool) => tool.status === 'failed').length
   const denied = tools.filter((tool) => tool.status === 'denied').length
@@ -102,8 +150,10 @@ export const ToolActivity = memo(function ToolActivity({ running, seconds, tools
               <Activity />
             </TraceIcon>
             <TraceTitle>
-              {running ? 'Working' : 'Activity'} · {tools.length}{' '}
-              {tools.length === 1 ? 'action' : 'actions'}
+              {running ? 'Working' : 'Activity'}
+              {tools.length
+                ? ` · ${tools.length} ${tools.length === 1 ? 'action' : 'actions'}`
+                : ''}
             </TraceTitle>
             {failed > 0 && (
               <TraceDescription className="text-destructive">{failed} failed</TraceDescription>
@@ -116,6 +166,12 @@ export const ToolActivity = memo(function ToolActivity({ running, seconds, tools
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent>
           <Trace>
+            {thoughts?.length ? (
+              <ActivityText label="Reasoning" icon={Brain} entries={thoughts} />
+            ) : null}
+            {updates?.length ? (
+              <ActivityText label="Progress updates" icon={MessageSquareText} entries={updates} />
+            ) : null}
             {tools.map((tool) => (
               <ToolRow key={tool.id} tool={tool} running={running} />
             ))}

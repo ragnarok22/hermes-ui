@@ -19,7 +19,7 @@ function resultFields(preview?: string): Record<string, unknown> | undefined {
   }
 }
 
-function toolKind(name: string): ToolCall['kind'] {
+export function toolKind(name: string): ToolCall['kind'] {
   if (name === 'terminal' || name === 'execute_code') return 'terminal'
   if (/file|patch/.test(name)) return 'file'
   if (/^(web|browser)_/.test(name)) return 'web'
@@ -50,6 +50,29 @@ function outcome(event: Record<string, unknown>, output: string | undefined): To
   return deniedStatuses.has(String(result?.status)) || /^BLOCKED:/i.test(error?.trimStart() ?? '')
     ? 'denied'
     : 'failed'
+}
+
+export function storedToolStatus(output: string): ToolCall['status'] {
+  const result = resultFields(output)
+  const status = String(result?.status ?? '')
+  const error = firstText(result?.error, output)
+  if (deniedStatuses.has(status) || /^BLOCKED:/i.test(error?.trimStart() ?? '')) return 'denied'
+  if (isInterrupted(status)) return 'interrupted'
+  if (
+    failedStatuses.has(status) ||
+    firstText(result?.error) ||
+    result?.success === false ||
+    (typeof result?.exit_code === 'number' && result.exit_code !== 0)
+  )
+    return 'failed'
+  return 'completed'
+}
+
+export function toolInputTitle(input: string | undefined) {
+  const result = resultFields(input)
+  return firstText(result?.command, result?.path, result?.query, result?.url, result?.goal, input)
+    ?.trim()
+    .split(/\r?\n/, 1)[0]
 }
 
 export function updateTools(tools: ToolCall[], event: Record<string, unknown>): ToolCall[] {

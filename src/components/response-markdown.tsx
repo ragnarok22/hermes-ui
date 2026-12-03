@@ -1,6 +1,9 @@
 import Markdown, { type Components } from 'react-markdown'
 import { Link } from 'react-router-dom'
 import remarkGfm from 'remark-gfm'
+import type { CitationSource } from '@/lib/chat-types'
+import { rehypeCitations } from '@/lib/citations'
+import { InlineCitation } from './chat/inline-citation'
 import { CodeBlock } from './code-block'
 
 function isExternalWebLink(href: string) {
@@ -26,6 +29,10 @@ const components: Components = {
     }
     if (href?.startsWith('/') && !href.startsWith('//')) return <Link to={href}>{children}</Link>
     return <a href={href}>{children}</a>
+  },
+  span({ node, ...props }) {
+    const citation = node?.data?.citation
+    return citation ? <InlineCitation {...citation} /> : <span {...props} />
   },
   table({ node: _node, children, ...props }) {
     return (
@@ -60,10 +67,15 @@ const components: Components = {
   },
 }
 
-export function ResponseMarkdown({ text }: { text: string }) {
+export function ResponseMarkdown({ text, sources }: { text: string; sources?: CitationSource[] }) {
   return (
     <div className="prose min-w-0 max-w-none [overflow-wrap:anywhere] prose-p:my-0 prose-p:leading-[1.65] prose-p:[&+p]:mt-3 prose-code:rounded-md prose-code:bg-muted prose-code:px-1 prose-code:font-normal prose-code:before:content-none prose-code:after:content-none dark:prose-invert">
-      <Markdown components={components} remarkPlugins={[remarkGfm]} skipHtml>
+      <Markdown
+        components={components}
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[[rehypeCitations, sources]]}
+        skipHtml
+      >
         {text}
       </Markdown>
     </div>

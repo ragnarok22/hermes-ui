@@ -5,9 +5,8 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
-import { isRecord, json, request } from './client'
-import { readAttachmentHistory } from '@/lib/chat-attachments'
-import type { Message } from '@/lib/chat-types'
+import { json, request } from './client'
+import { readChatHistory, type WireMessage } from '@/lib/chat-history'
 
 export type HermesSession = {
   id: string
@@ -22,14 +21,6 @@ export type HermesSession = {
 }
 
 type SessionPage = { data: HermesSession[]; has_more?: boolean; offset?: number }
-
-type WireMessage = {
-  id: number | string
-  role: string
-  content: unknown
-  tool_calls?: unknown
-  display_kind?: string
-}
 
 export const sessionKeys = {
   list: ['hermes', 'sessions'] as const,
@@ -181,32 +172,7 @@ export function useMessages(id: string) {
     queryFn: ({ signal }) =>
       request<{ data: WireMessage[] }>(`${sessionPath(id)}/messages?inline_images=false`, {
         signal,
-      }).then(({ data }) =>
-        data.flatMap((message): Message[] => {
-          if (message.display_kind === 'hidden') return []
-          const text =
-            typeof message.content === 'string'
-              ? message.content
-              : Array.isArray(message.content)
-                ? message.content
-                    .flatMap((part: unknown) =>
-                      isRecord(part) && part.type === 'text' && typeof part.text === 'string'
-                        ? [part.text]
-                        : [],
-                    )
-                    .join('\n')
-                : ''
-          if (!text) return []
-          const id = String(message.id)
-          if (message.role === 'user') return [{ id, role: 'user', ...readAttachmentHistory(text) }]
-          if (
-            message.role === 'assistant' &&
-            (!Array.isArray(message.tool_calls) || message.tool_calls.length === 0)
-          )
-            return [{ id, role: 'assistant', text }]
-          return []
-        }),
-      ),
+      }).then(({ data }) => readChatHistory(data)),
     enabled: Boolean(id),
   })
 }

@@ -9,7 +9,13 @@ export type ToolCall = {
   output?: string
 }
 
-export type ChatActivity = { running: boolean; seconds?: number; tools: ToolCall[] }
+export type ChatActivity = {
+  running: boolean
+  seconds?: number
+  tools: ToolCall[]
+  thoughts?: string[]
+  updates?: string[]
+}
 
 export type UserMessage = {
   id: string
@@ -18,11 +24,14 @@ export type UserMessage = {
   attachments: Attachment[]
 }
 
+export type CitationSource = { id: string; url: string; title?: string }
+
 export type AssistantMessage = {
   id: string
   role: 'assistant'
   text: string
   activity?: ChatActivity
+  sources?: CitationSource[]
 }
 
 export type Message = UserMessage | AssistantMessage

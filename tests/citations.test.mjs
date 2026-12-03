@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { readChatHistory } from '../src/lib/chat-history.ts'
+import { rehypeCitations } from '../src/lib/citations.ts'
+
+function citation(...ids) {
+  return `\uE200cite\uE202${ids.join('\uE202')}\uE201`
+}
+
+function render(text, sources) {
+  const citations = []
+  const html = renderToStaticMarkup(
+    createElement(
+      Markdown,
+      {
+        remarkPlugins: [remarkGfm],
+        rehypePlugins: [[rehypeCitations, sources]],
+        components: {
+          span({ node }) {
+            citations.push(node.data.citation)
+            return createElement('span', null, 'Citation')
+          },
+        },
+      },
+      text,
+    ),
+  )
+  return { html, citations }
+}
+
+test('replaces legacy markers in prose and tables while preserving code and links', () => {
+  const marker = citation('turn792584view0', 'turn377277view0')
+  const { html, citations } = render(
+    [
+      `**Compare plans.** ${marker} [Pricing](https://example.com/pricing)`,
+      '',
+      '| Plan | Price |',
+      '| --- | --- |',
+      `| A | $10${marker} |`,
+      '',
+      `Example: \`${marker}\``,
+      '',
+      '```text',
+      marker,
+      '```',
+    ].join('\n'),
+  )
+  assert.deepEqual(citations, [
+    { sources: [], unavailable: 2 },
+    { sources: [], unavailable: 2 },
+  ])
+  assert.ok(html.includes('<strong>Compare plans.</strong> <span>Citation</span>'))
+  assert.ok(html.includes('<td>$10<span>Citation</span></td>'))
+  assert.ok(html.includes('<a href="https://example.com/pricing">Pricing</a>'))
+  assert.ok(html.includes(`<code>${marker}</code>`))
+  assert.ok(html.includes(`<code class="language-text">${marker}\n</code>`))
+})
+
+test('keeps partial markers out of streamed Markdown until they are complete', () => {
+  const sentence = 'This result has a citation.'
+  const marker = citation('turn977033view0', 'turn377277view4')
+  for (let end = 1; end < marker.length; end++) {
+    assert.deepEqual(render(sentence + marker.slice(0, end)), {
+      html: `<p>${sentence}</p>`,
+      citations: [],
+    })
+  }
+  const { html, citations } = render(sentence + marker + ' Next sentence.')
+  assert.equal(html, `<p>${sentence}<span>Citation</span> Next sentence.</p>`)
+  assert.deepEqual(citations, [{ sources: [], unavailable: 2 }])
+})
+
+test('resolves only the matching sources from a saved message and rejects unsafe URLs', () => {
+  const marker = citation('found', 'unsafe', 'missing', 'found')
+  const text = `Comparison. ${marker}`
+  const [answer, legacyAnswer] = readChatHistory([
+    {
+      id: 1,
+      role: 'assistant',
+      content: [
+        { type: 'source-url', sourceId: 'unrelated', url: 'https://unrelated.example/' },
+        { type: 'text', text },
+        { type: 'source-url', sourceId: 'unsafe', url: 'javascript:alert(1)' },
+        { type: 'source-url', sourceId: 'found', url: 'https://example.com/', title: 'Pricing' },
+      ],
+    },
+    { id: 2, role: 'assistant', content: text },
+  ])
+
+  assert.deepEqual(render(answer.text, answer.sources).citations, [
+    {
+      sources: [{ id: 'found', url: 'https://example.com/', title: 'Pricing' }],
+      unavailable: 2,
+    },
+  ])
+  assert.deepEqual(render(legacyAnswer.text, legacyAnswer.sources).citations, [
+    { sources: [], unavailable: 3 },
+  ])
+})

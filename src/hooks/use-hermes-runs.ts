@@ -48,6 +48,7 @@ export type LiveTurn = {
   attachments?: Attachment[]
   output: string
   tools: ToolCall[]
+  thoughts?: string[]
   controls: RunControl[]
   running: boolean
   stopping: boolean
@@ -119,6 +120,12 @@ function applyEvent(turn: LiveTurn, event: Record<string, unknown>) {
     return { ...turn, output: turn.output + event.delta }
   if (type === 'message.interim' && !event.already_streamed && typeof event.text === 'string') {
     return { ...turn, output: turn.output + event.text + '\n\n' }
+  }
+  if (type === 'reasoning.available' && typeof event.text === 'string') {
+    const thought = event.text.trim()
+    if (thought && turn.thoughts?.at(-1) !== thought) {
+      return { ...turn, thoughts: [...(turn.thoughts ?? []), thought] }
+    }
   }
   if (type === 'approval.request' || type === 'clarify.request') {
     const control = controlFrom(type.split('.')[0], event, turn.tools)
@@ -346,7 +353,13 @@ export function useRunController() {
           }
           if (event.event === 'replay.truncated') {
             // Status provides the final answer even if the retained event window has gaps.
-            update(id, run, (turn) => ({ ...turn, output: '', tools: [], controls: [] }))
+            update(id, run, (turn) => ({
+              ...turn,
+              output: '',
+              tools: [],
+              thoughts: undefined,
+              controls: [],
+            }))
           } else {
             update(id, run, (turn) => ({
               ...applyEvent(turn, event),

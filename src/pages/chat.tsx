@@ -22,6 +22,7 @@ import {
 import { useRuns, useRunState, type LiveTurn } from '@/hooks/use-hermes-runs'
 import type { RunPrompt } from '@/lib/chat-attachments'
 import { newChatGreetings, suggestions } from '@/lib/chat-copy'
+import { mergeChatActivity } from '@/lib/chat-history'
 import type { AssistantMessage, Message, UserMessage } from '@/lib/chat-types'
 import { isMeteredModel } from '@/lib/model-billing'
 import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
@@ -160,8 +161,9 @@ function ShareChatDetails({ id, messages }: { id: string; messages: Message[] })
         ? ['You', message.text, ...message.attachments.map(({ name }) => name)]
             .filter(Boolean)
             .join('\n')
-        : ['Hermes', message.text].filter(Boolean).join('\n'),
+        : message.text && `Hermes\n${message.text}`,
     )
+    .filter(Boolean)
     .join('\n\n')
 
   return (
@@ -212,12 +214,14 @@ function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
     // An identical message from an earlier turn must not replace the pending message.
     const prompts = new Set<string>()
     const answers = new Map<string, AssistantMessage>()
+    let last: Message | undefined
     for (const message of messages) {
       if (before.has(message.id)) continue
+      last = message
       if (message.role === 'user') prompts.add(userMessageKey(message))
-      else answers.set(message.text, message)
+      else if (message.text) answers.set(message.text, message)
     }
-    return { prompts, answers }
+    return { prompts, answers, last }
   }, [messages, before])
 
   const key = turn?.key
@@ -233,29 +237,42 @@ function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
     }
     if (!saved?.prompts.has(userMessageKey(message))) return message
   }, [key, prompt, attachments, saved])
-  const answer = turn ? saved?.answers.get(turn.output) : undefined
+  const output = turn?.output
+  const answer = output ? saved?.answers.get(output) : undefined
+  const last = saved?.last
+  const savedAssistant = answer ?? (last?.role === 'assistant' && !last.text ? last : undefined)
   const tools = turn?.tools
+  const thoughts = turn?.thoughts
   const controls = turn?.controls
   const running = Boolean(turn?.running && !turn.disconnected && !turn.checking)
   const seconds = running || turn?.elapsed === undefined ? undefined : Math.round(turn.elapsed)
   const activity = useMemo(() => {
-    if (!tools?.length) return
+    const live =
+      tools && (tools.length || thoughts?.length)
+        ? { tools, thoughts, seconds, running }
+        : undefined
+    const merged = mergeChatActivity(savedAssistant?.activity, live)
+    if (!merged) return
     const awaitingApproval = new Set(
       controls?.flatMap((control) =>
         control.kind === 'approval' && control.toolId ? [control.toolId] : [],
       ),
     )
     const actions = awaitingApproval.size
-      ? tools.filter(({ id }) => !awaitingApproval.has(id))
-      : tools
-    if (actions.length) return { tools: actions, seconds, running }
-  }, [tools, controls, seconds, running])
+      ? merged.tools.filter(({ id }) => !awaitingApproval.has(id))
+      : merged.tools
+    if (actions.length || merged.thoughts?.length || merged.updates?.length)
+      return actions === merged.tools ? merged : { ...merged, tools: actions }
+  }, [tools, thoughts, controls, seconds, running, savedAssistant?.activity])
   const messageWithActivity = useMemo(
-    () => (answer && activity ? { ...answer, activity } : undefined),
-    [answer, activity],
+    () =>
+      savedAssistant
+        ? { ...savedAssistant, text: output || savedAssistant.text, activity }
+        : undefined,
+    [savedAssistant, output, activity],
   )
   const pendingAssistant: AssistantMessage | undefined =
-    turn && !answer && (turn.output || activity)
+    turn && !savedAssistant && (turn.output || activity)
       ? {
           id: turn.key + '-assistant',
           role: 'assistant',
