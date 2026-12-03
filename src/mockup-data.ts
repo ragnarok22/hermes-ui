@@ -1,8 +1,12 @@
+import { jobPlaceholder, reasoningModes, suggestions as chatSuggestions } from '@/lib/chat-copy'
+
 // Fixtures and simulated outcomes for the UI while the Hermes backend is disconnected.
 export type ToolCall = {
+  id?: string
   kind: 'terminal' | 'file' | 'web'
   label: string
   output: string
+  failed?: boolean
 }
 
 export type ApprovalDecision = 'once' | 'always' | 'deny'
@@ -59,27 +63,23 @@ const models = [
   { id: 'qwen', name: 'Qwen 3 32B', shortName: 'Qwen 3 32B', provider: 'Local · Ollama' },
 ]
 
-const modes = ['Auto', 'Rápido', 'Razonar']
+const modes = reasoningModes
 
 const suggestions = [
   {
-    label: 'Revisar mi servidor',
-    text: 'Revisa el estado de mis contenedores Docker y dime si algo falla',
+    ...chatSuggestions[0],
     response: 'En este ejemplo, **api** falla durante el build y **db** aparece saludable. Abre **Deploy fallido en staging** en el historial para ver el diagnóstico y la solicitud de aprobación.',
   },
   {
-    label: 'Programar una tarea',
-    text: 'Cada mañana a las 8, resúmeme los correos importantes',
+    ...chatSuggestions[1],
     response: 'El panel de tareas ya tiene un **resumen diario de correos a las 08:00** como ejemplo. Puedes pausar esa tarea o simular una ejecución en [Tareas programadas](/tasks).',
   },
   {
-    label: 'Crear una skill',
-    text: 'Crea una skill que convierta facturas PDF en filas de una hoja',
+    ...chatSuggestions[2],
     response: 'La skill de ejemplo **Parser de facturas** registra la fecha, el emisor y el importe de cada PDF. Puedes encontrarla en el catálogo de [Skills](/skills).',
   },
   {
-    label: 'Investigar algo',
-    text: 'Compara precios de VPS con 8 GB de RAM en Europa',
+    ...chatSuggestions[3],
     response: 'Para comparar VPS de 8 GB, pondría en la misma tabla **vCPU, almacenamiento, transferencia, región y coste mensual**. El chat **Investigar precios de VPS** del historial contiene la comparación de ejemplo.',
   },
 ]
@@ -156,7 +156,6 @@ const memories: Memory[] = [
   { id: 'telegram', category: 'preferences', text: 'Enviar los resúmenes diarios a Telegram.', source: 'Añadido por ti · 2 nov' },
 ]
 
-const jobPlaceholder = 'Cada lunes a las 9, revisa el uptime de mis servicios'
 
 export const mockupData = {
   profile: { name: 'Reinier', workspace: 'homelab', status: 'en línea' },

@@ -1,16 +1,22 @@
 import { Share } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useHref, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { useMocks } from '@/api/client'
+import { useMessages, useSession } from '@/api/sessions'
 import { TopBar } from '@/components/app-layout'
 import { Composer } from '@/components/chat/composer'
-import { ChatMessage } from '@/components/chat/message'
+import { ChatMessage, RunControlCard } from '@/components/chat/message'
 import { ModelPicker } from '@/components/chat/model-picker'
 import { CopyControl } from '@/components/copy-control'
 import { EmptyPage } from '@/components/page-content'
+import { RequestState } from '@/components/request-state'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { mockupData, type Prompt, type Session } from '@/mockup-data'
+import { useRuns } from '@/hooks/use-hermes-runs'
+import { suggestions } from '@/lib/chat-copy'
+import type { Prompt, Session } from '@/mockup-data'
 import { useDemo } from '@/stores/demo-store'
+import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
 
 export function NewChat() {
   const location = useLocation()
@@ -19,8 +25,13 @@ export function NewChat() {
 
 function NewChatForm({ initialDraft }: { initialDraft: string }) {
   const [draft, setDraft] = useState(initialDraft)
+  const [error, setError] = useState<Error>()
+  const [creating, setCreating] = useState(false)
   const model = useDemo((state) => state.defaultModel)
   const send = useDemo((state) => state.send)
+  const { openConversation } = useRuns()
+  const selection = useSelectedModel()
+  const select = useModelSelection((state) => state.select)
   const navigate = useNavigate()
 
   return (
@@ -29,14 +40,25 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
       <div className="min-h-0 flex-1 overflow-y-auto px-4 sm:px-5">
         <div className="mx-auto flex min-h-full max-w-[760px] flex-col justify-center gap-7 pb-[max(40px,env(safe-area-inset-bottom))] pt-5 sm:pb-20">
           <h1 className="text-center text-[26px] font-medium tracking-tight sm:text-[30px]">¿En qué trabajamos hoy?</h1>
-          <Composer hero draft={draft} setDraft={setDraft} onSend={(prompt) => {
-            const id = send(prompt)
-            if (!id) return false
-            void navigate('/c/' + id)
-            return true
+          <Composer hero draft={draft} setDraft={setDraft} onSend={async (prompt) => {
+            if (creating) return false
+            setCreating(true)
+            setError(undefined)
+            try {
+              const id = useMocks ? send(prompt) : await openConversation(prompt.text, selection, prompt.mode)
+              if (!id) return false
+              if (selection && !useMocks) select(selection, id)
+              void navigate('/c/' + encodeURIComponent(id))
+              return true
+            } catch (cause) {
+              setError(cause instanceof Error ? cause : new Error('No se pudo crear el chat.'))
+              return false
+            } finally { setCreating(false) }
           }} />
+          {creating && <RequestState loading />}
+          {error && <RequestState error={error} />}
           <div className="flex flex-wrap justify-center gap-2">
-            {mockupData.suggestions.map((suggestion) => (
+            {suggestions.map((suggestion) => (
               <Button key={suggestion.label} variant="outline" size="lg" className="h-10 rounded-full px-3.5 font-normal" onClick={() => setDraft(suggestion.text)}>
                 {suggestion.label}
               </Button>
@@ -49,7 +71,7 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
 }
 
 function ShareChat({ session }: { session: Session }) {
-  const path = useHref('/c/' + session.id)
+  const path = useHref('/c/' + encodeURIComponent(session.id))
   const url = new URL(path, window.location.href).href
   const transcript = session.messages.map((message) => (
     message.role === 'user'
@@ -64,7 +86,7 @@ function ShareChat({ session }: { session: Session }) {
       </DialogTrigger>
       <DialogContent>
         <DialogTitle>Compartir chat</DialogTitle>
-        <DialogDescription>El enlace abre la conversación si está guardada en este navegador. Para compartir su contenido, copia la transcripción.</DialogDescription>
+        <DialogDescription>{useMocks ? 'El enlace abre la conversación si está guardada en este navegador.' : 'El enlace requiere acceso a esta instancia de Hermes.'} Para compartir su contenido, copia la transcripción.</DialogDescription>
         <input readOnly value={url} aria-label="Enlace al chat" onFocus={(event) => event.target.select()} className="min-w-0 rounded-lg border px-3 py-2 text-sm" />
         <div className="flex flex-wrap gap-2">
           <CopyControl text={url} label="Copiar enlace" visibleLabel />
@@ -79,23 +101,38 @@ function ChatThread({ session }: { session: Session }) {
   const [draft, setDraft] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
   const shouldFollow = useRef(true)
-  const busy = useDemo((state) => Boolean(state.runs[session.id]))
-  const latest = useRef({ count: session.messages.length, busy })
+  const demoBusy = useDemo((state) => Boolean(state.runs[session.id]))
+  const runs = useRuns()
+  const model = useSelectedModel(session.id)
+  const turn = runs.turns[session.id]
+  const busy = useMocks ? demoBusy : Boolean(turn?.running)
   const send = useDemo((state) => state.send)
   const stop = useDemo((state) => state.stop)
 
+  const previous = useRef({ count: session.messages.length, busy })
   useEffect(() => {
     const count = session.messages.length
-    const changed = latest.current.count !== count || latest.current.busy !== busy
-    latest.current = { count, busy }
-    if (changed && shouldFollow.current && scroll.current) {
-      scroll.current.scrollTop = scroll.current.scrollHeight
-    }
-  }, [session.messages.length, busy])
+    const changed = previous.current.count !== count || previous.current.busy !== busy
+    previous.current = { count, busy }
+    if ((changed || turn) && shouldFollow.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight
+  }, [session.messages.length, busy, turn])
 
   function submit(prompt: Prompt) {
     shouldFollow.current = true
-    return Boolean(send(prompt, session.id))
+    return useMocks ? Boolean(send(prompt, session.id)) : runs.send(session.id, prompt.text, model, prompt.mode)
+  }
+
+  const messages = [...session.messages]
+  if (!useMocks && turn?.accepted) {
+    const user = messages.find((message) => message.role === 'user' && !turn.before.has(message.id) && message.text === turn.text)
+    const assistant = messages.findLast((message) => message.role === 'assistant' && !turn.before.has(message.id) && message.text === turn.output)
+    if (!user) messages.push({ id: turn.key + '-user', role: 'user', text: turn.text, mode: '', attachments: [] })
+    const activity = turn.tools.length ? { tools: turn.tools, seconds: Math.round(turn.elapsed ?? 0) } : undefined
+    if (assistant?.role === 'assistant' && activity) {
+      messages[messages.indexOf(assistant)] = { ...assistant, activity }
+    } else if (!assistant && (turn.output || activity)) {
+      messages.push({ id: turn.key + '-assistant', role: 'assistant', text: turn.output, activity })
+    }
   }
 
   return (
@@ -107,10 +144,13 @@ function ChatThread({ session }: { session: Session }) {
       }}>
         <div className="mx-auto flex max-w-[760px] flex-col gap-7">
           <h1 className="sr-only">{session.title}</h1>
-          {session.messages.map((message, index) => (
-            <ChatMessage key={message.id} message={message} sessionId={session.id} canRegenerate={!busy && index === session.messages.length - 1} />
+          {messages.map((message, index) => (
+            <ChatMessage key={message.id} message={message} sessionId={session.id} canRegenerate={useMocks && !busy && index === messages.length - 1} />
           ))}
-          {busy && (
+          {!useMocks && turn?.controls.map((control) => <RunControlCard key={control.key} control={control} onRespond={(value) => runs.respond(session.id, control, value)} />)}
+          {turn?.error && <RequestState error={new Error(turn.error)} retry={turn.disconnected ? () => runs.reconnect(session.id)
+            : turn.admissionUncertain ? () => runs.retryAdmission(session.id) : undefined} />}
+          {busy && !turn?.controls.length && (
             <p className="flex items-center gap-2.5 text-sm text-muted-foreground" role="status">
               <span className="size-2 rounded-full bg-foreground motion-safe:animate-pulse" />Hermes está trabajando…
             </p>
@@ -119,8 +159,9 @@ function ChatThread({ session }: { session: Session }) {
       </div>
       <div className="px-3 pb-[max(14px,env(safe-area-inset-bottom))] pt-1 sm:px-5">
         <div className="mx-auto max-w-[760px]">
-          <Composer draft={draft} setDraft={setDraft} busy={busy} onSend={submit} onStop={() => stop(session.id)} />
-          <p className="mt-2 text-center text-xs text-muted-foreground">Modo de prueba · mensajes y acciones simulados</p>
+          <Composer draft={draft} setDraft={setDraft} busy={busy} stopping={turn?.stopping} onSend={submit}
+            onStop={() => { if (useMocks) stop(session.id); else void runs.stop(session.id) }} />
+          {useMocks && <p className="mt-2 text-center text-xs text-muted-foreground">Modo de prueba · mensajes y acciones simulados</p>}
         </div>
       </div>
     </>
@@ -130,5 +171,17 @@ function ChatThread({ session }: { session: Session }) {
 export function Conversation() {
   const { id } = useParams()
   const session = useDemo((state) => state.sessions.find((entry) => entry.id === id))
-  return session ? <ChatThread key={session.id} session={session} /> : <EmptyPage title="Chat no encontrado" />
+  return useMocks ? (session ? <ChatThread key={session.id} session={session} /> : <EmptyPage title="Chat no encontrado" />) : <LiveConversation id={id ?? ''} />
+}
+
+function LiveConversation({ id }: { id: string }) {
+  const session = useSession(id)
+  const messages = useMessages(id)
+  const error = session.error ?? messages.error
+  if (session.isLoading || messages.isLoading || error) return <><TopBar /><div className="mx-auto w-full max-w-[760px] px-4">
+    <RequestState loading={!error} error={error} retry={() => { void session.refetch(); void messages.refetch() }} />
+  </div></>
+  if (!session.data) return <EmptyPage title="Chat no encontrado" />
+  const view: Session = { id, title: session.data.title || 'Conversación', model: session.data.model ?? '', group: 'recent', messages: messages.data ?? [] }
+  return <ChatThread key={id} session={view} />
 }

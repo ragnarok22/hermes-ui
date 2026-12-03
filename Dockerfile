@@ -7,11 +7,18 @@ RUN npm ci
 COPY index.html tsconfig*.json vite.config.ts ./
 COPY public/ ./public/
 COPY src/ ./src/
+ARG VITE_USE_MOCKS=false
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:stable-alpine
+FROM node:24-alpine AS runtime
 
-COPY docker/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/dist/ /usr/share/nginx/html/
+WORKDIR /app
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 HERMES_UI_ENV_FILE=/config/.env
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && mkdir /config && chown node:node /config
+COPY server/ ./server/
+COPY --from=build /app/dist/ ./dist/
 
+USER node
 EXPOSE 8080
+CMD ["npm", "start"]

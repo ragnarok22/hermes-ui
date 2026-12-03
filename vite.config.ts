@@ -1,10 +1,13 @@
 import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  server: {
+    proxy: { '/hermes': `http://127.0.0.1:${loadEnv(mode, process.cwd(), 'PORT').PORT || 8080}` },
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -27,6 +30,7 @@ export default defineConfig({
       workbox: {
         clientsClaim: true,
         globPatterns: ['**/*.{html,js,css,woff2}'],
+        navigateFallbackDenylist: [/^\/hermes(?:\/|$)/],
       },
     }),
   ],
@@ -35,4 +39,4 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
-})
+}))
