@@ -206,7 +206,7 @@ export function TasksPage() {
           aria-label="New task"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          placeholder={jobPlaceholder}
+          placeholder="Describe a task…"
           className="min-w-0 flex-1 bg-transparent placeholder:text-muted-foreground/75 focus-visible:outline-none"
         />
         <Button
@@ -247,7 +247,7 @@ export function TasksPage() {
             No scheduled tasks yet
           </h2>
           <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-muted-foreground">
-            Start with a reminder, a regular check, or a report you need on a schedule.
+            Start with a reminder, a regular check, or a recurring report.
           </p>
           <Button
             type="button"

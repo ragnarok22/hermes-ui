@@ -145,7 +145,7 @@ function SidebarContent({
   const themeLabel = dark ? 'Switch to light mode' : 'Switch to dark mode'
 
   return (
-    <div className="flex h-full w-full flex-col border-r border-sidebar-border bg-sidebar px-2 pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))]">
+    <div className="flex h-full w-full flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar px-2 pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))] [scrollbar-width:none]">
       <div className="relative flex h-[50px] shrink-0 items-center pt-1 pb-2.5 pl-1.5">
         <Link
           to="/"
@@ -168,7 +168,7 @@ function SidebarContent({
           aria-controls={collapsed === undefined ? undefined : 'desktop-sidebar'}
           title={toggleLabel}
           onClick={onToggle}
-          className="absolute top-1 right-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
+          className="absolute top-1 right-1.5 text-muted-foreground group-data-[collapsible=icon]/sidebar:right-0.5 aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-muted motion-safe:transition-[right,background-color,color] motion-safe:duration-200 motion-safe:ease-in-out motion-reduce:transition-none"
         >
           <PanelLeft aria-hidden="true" className="size-5" />
         </Button>
@@ -246,14 +246,14 @@ function SidebarContent({
         )}
         <div
           aria-hidden="true"
-          className="flex shrink-0 items-center gap-2 px-2.5 pt-3 pb-1 text-xs font-semibold whitespace-nowrap text-muted-foreground group-data-[collapsible=icon]/sidebar:hidden"
+          className="flex shrink-0 items-center gap-2 overflow-hidden px-2.5 pt-3 pb-1 text-xs font-semibold whitespace-nowrap text-muted-foreground group-data-[collapsible=icon]/sidebar:hidden"
         >
-          <History className="size-3.5" />
+          <History className="size-3.5 shrink-0" />
           Chat history
         </div>
         <div
           inert={collapsed}
-          className="chat-history-scroll flex min-h-0 flex-1 scroll-pt-8 flex-col gap-2 overflow-y-auto overscroll-contain pr-1 pb-1 group-data-[collapsible=icon]/sidebar:invisible"
+          className="chat-history-scroll flex min-h-0 flex-1 scroll-pt-8 flex-col gap-2 overflow-x-hidden overflow-y-auto overscroll-contain pr-1 pb-1 group-data-[collapsible=icon]/sidebar:invisible"
         >
           <div className="px-2.5 empty:hidden">
             <RequestState
