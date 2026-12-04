@@ -18,8 +18,9 @@ const maxProfilesPerRequest = 16
 async function probe(base, path, disconnect, timeout, credentials, service = 'gateway') {
   const headers = { Accept: 'application/json', 'Accept-Encoding': 'identity', ...credentials }
   const signal = AbortSignal.any([disconnect, AbortSignal.timeout(timeout)])
+  let response
   try {
-    const response = await fetch(upstreamUrl(base, path), { headers, redirect: 'error', signal })
+    response = await fetch(upstreamUrl(base, path), { headers, redirect: 'manual', signal })
     if (response.ok) return { data: decodeJson(await readBody(response.body, 1024 * 1024, signal)) }
     await response.body?.cancel()
     return { status: response.status }
@@ -27,7 +28,7 @@ async function probe(base, path, disconnect, timeout, credentials, service = 'ga
     if (disconnect.aborted) return { disconnected: true }
     const timedOut = isUpstreamTimeout(signal.reason) || isUpstreamTimeout(error)
     warnUpstream(service, 'setup probe', timedOut ? 'timeout' : 'error')
-    return { timedOut }
+    return { timedOut, unreachable: !response }
   }
 }
 
@@ -40,6 +41,7 @@ async function verifyProfile(url, key, signal, named) {
   const result = await probe(url, '/v1/capabilities', signal, 7000, credentials)
   if (result.status === 401 || result.status === 403) return ['key_rejected', 401]
   if (result.timedOut || result.status === 504) return ['gateway_timeout', 504]
+  if (result.unreachable) return ['gateway_unreachable', 502]
   if (result.status === 404 && named) return ['profile_unavailable', 404]
   if (result.data?.object !== 'hermes.api_server.capabilities') return ['gateway_incompatible', 502]
   if (result.data.auth?.required !== true) return ['gateway_auth_disabled', 422]

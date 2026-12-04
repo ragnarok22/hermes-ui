@@ -12,8 +12,20 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { taskFailureStatuses, taskRunLabel, taskTimestamp } from '@/lib/task-run-status'
+import {
+  historyRunStatus,
+  taskFailureStatuses,
+  taskRunLabel,
+  taskTimestamp,
+} from '@/lib/task-run-status'
 import { cn } from '@/lib/utils'
+
+const historyRunLabels = {
+  running: 'Running…',
+  unconfirmed: 'Outcome unconfirmed',
+  agent: 'Agent run',
+  saved: 'Saved run',
+}
 
 function LatestResult({ job }: { job: HermesJob }) {
   if (!job.last_run_at) return null
@@ -56,18 +68,25 @@ function LatestResult({ job }: { job: HermesJob }) {
   )
 }
 
-function AgentRunOutput({ id }: { id: string }) {
+function AgentRunOutput({ id, unconfirmed }: { id: string; unconfirmed: boolean }) {
   const messages = useMessages(id)
   const output = messages.data?.findLast(({ role, text }) => role === 'assistant' && text.trim())
   return (
     <>
+      {unconfirmed && (
+        <p className="text-sm text-muted-foreground">
+          Hermes did not record how this run ended. Any saved output may be incomplete.
+        </p>
+      )}
       <RequestState
         loading={messages.isLoading}
         error={messages.error}
         retry={() => void messages.refetch()}
         empty={messages.isSuccess && !output ? 'No agent output was recorded.' : undefined}
       />
-      {output && <RunOutput label="Agent output" text={output.text} />}
+      {output && (
+        <RunOutput label={unconfirmed ? 'Recorded output' : 'Agent output'} text={output.text} />
+      )}
     </>
   )
 }
@@ -91,9 +110,7 @@ function HistoryRun({
   group: string
 }) {
   const [expanded, setExpanded] = useState(false)
-  const agent = run.source === 'cron'
-  const running = agent && (run.scheduler_owned ?? (run.is_active && run.ended_at == null))
-  const label = agent ? 'Agent run' : 'Saved run'
+  const status = historyRunStatus(run)
 
   return (
     <li>
@@ -110,17 +127,19 @@ function HistoryRun({
           <span className="grow font-medium tabular-nums">
             {taskTimestamp(run.started_at, timezone) ?? 'Time unavailable'}
           </span>
-          <span className="text-xs text-muted-foreground">{running ? 'Running…' : label}</span>
+          <span className="text-xs text-muted-foreground">{historyRunLabels[status]}</span>
         </summary>
         {expanded && (
           <div className="grid gap-2 px-3 pt-1 pb-3">
             {run.title && run.title !== run.preview && (
               <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{run.title}</p>
             )}
-            {agent && !running && <AgentRunOutput id={run.id} />}
-            {running && <p className="text-muted-foreground">Output appears when the run ends.</p>}
-            {!agent && (
+            {status === 'running' ? (
+              <p className="text-muted-foreground">Output appears when the run ends.</p>
+            ) : status === 'saved' ? (
               <RunOutput label="Recorded preview" text={run.preview || 'No preview available.'} />
+            ) : (
+              <AgentRunOutput id={run.id} unconfirmed={status === 'unconfirmed'} />
             )}
           </div>
         )}

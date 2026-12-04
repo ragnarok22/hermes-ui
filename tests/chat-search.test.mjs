@@ -36,6 +36,12 @@ test('searches older chats and paginated transcripts using the active profile', 
       role: 'user',
       content: 'Read this file.\n\n[Hermes UI attachments: ["draft.txt"]]\nÁrbol [v2]',
     },
+    {
+      id: 105,
+      role: 'assistant',
+      content: 'Checking Árbol [v2]…',
+      tool_calls: [{ id: 'check', function: { name: 'read_file' } }],
+    },
   ]
   const pins = Array.from({ length: 9 }, (_, index) => ({
     id: `pin-${index}`,
@@ -97,6 +103,7 @@ test('searches older chats and paginated transcripts using the active profile', 
     [
       ['assistant', 'older', '100', 100],
       ['user', 'older', '101', 100],
+      ['progress', 'older', '105', 100],
       ['title', 'title', undefined, undefined],
       ['preview', 'preview', undefined, undefined],
     ],
@@ -105,6 +112,24 @@ test('searches older chats and paginated transcripts using the active profile', 
   assert.match(second.results[0].snippet.before, /^…/)
   assert.equal(second.results[0].snippet.after, ' is ready.')
   assert.equal(second.next, undefined)
+
+  // Deleting a chat in the already scanned window moves "older" from offset
+  // eight to seven. It still has to be searched when the user continues.
+  sessions.shift()
+  const afterDeletion = await (await search('árbol [v2]', next)).json()
+  assert.equal(afterDeletion.next.sessionId, 'older')
+  assert.equal(afterDeletion.next.messageOffset, 100)
+
+  // A run moved the in-progress chat to the head between its transcript pages.
+  const [older] = sessions.splice(7, 1)
+  sessions.unshift(older)
+  const afterMove = await (await search('árbol [v2]', afterDeletion.next)).json()
+  assert.ok(
+    afterMove.results.some(
+      ({ sessionId, messageId }) => sessionId === 'older' && messageId === '100',
+    ),
+  )
+
   assert.equal((await search('', undefined)).status, 400)
   assert.equal((await search('árbol', undefined, 'unconnected')).status, 404)
   assert.ok(
@@ -123,4 +148,38 @@ test('searches older chats and paginated transcripts using the active profile', 
   )
   const exhausted = await (await search('archive', archived.next, 'default')).json()
   assert.deepEqual(exhausted, { results: [] })
+})
+
+test('keeps matches before and after a transcript fails, and marks the search partial', async (t) => {
+  const gateway = await listen(
+    t,
+    createServer((request, response) => {
+      const { pathname } = new URL(request.url, 'http://localhost')
+      response.setHeader('Content-Type', 'application/json')
+      if (pathname === '/api/sessions') {
+        response.end(JSON.stringify({ data: ['first', 'broken', 'later'].map((id) => ({ id })) }))
+      } else if (pathname === '/api/sessions/broken/messages') {
+        response.writeHead(502).end('{"error":"Cannot open this transcript"}')
+      } else {
+        response.end(
+          JSON.stringify({ data: [{ id: 1, role: 'user', content: 'Found the needle' }] }),
+        )
+      }
+    }).listen(0, '127.0.0.1'),
+  )
+  const app = createApp({ url: new URL(gateway), key: 'fixture', trustedProxyIps: new Set() })
+  const base = await listen(t, serve({ fetch: app.fetch, hostname: '127.0.0.1', port: 0 }))
+  const response = await fetch(`${base}/hermes/search/chats`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: 'needle' }),
+  })
+  assert.equal(response.status, 200)
+  const { results, partial, next } = await response.json()
+  assert.deepEqual(
+    results.map(({ sessionId }) => sessionId),
+    ['first', 'later'],
+  )
+  assert.equal(partial, true)
+  assert.equal(next, undefined)
 })

@@ -15,6 +15,7 @@ export type ChatActivity = {
   tools: ToolCall[]
   thoughts?: string[]
   updates?: string[]
+  updateIds?: string[]
 }
 
 export type UserMessage = {

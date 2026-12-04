@@ -251,3 +251,62 @@ test('only shows run history for jobs owned by the connected Dashboard profile',
   ownerProfile = 'personal'
   assert.equal((await call(id)).status, 404)
 })
+
+test('resolves a dedicated gateway’s profile independently of the Dashboard job owner', async (t) => {
+  const id = '123abc456def'
+  const requests = []
+  let unscopedOwner = 'work'
+  let owner = 'work'
+  const upstream = createServer((incoming, outgoing) => {
+    const url = new URL(incoming.url, 'http://localhost')
+    requests.push(incoming.url)
+    outgoing.setHeader('Content-Type', 'application/json')
+    if (url.pathname === '/p/work/v1/capabilities') {
+      assert.equal(incoming.headers.authorization, 'Bearer fixture-gateway-key')
+      return outgoing.end(
+        JSON.stringify({
+          object: 'hermes.api_server.capabilities',
+          auth: { required: true },
+        }),
+      )
+    }
+    if (url.pathname === '/p/personal/v1/capabilities') return outgoing.writeHead(404).end()
+    assert.equal(incoming.headers['x-hermes-session-token'], 'fixture-dashboard-token')
+    if (url.pathname === `/api/cron/jobs/${id}` && !url.searchParams.has('profile')) {
+      return outgoing.end(JSON.stringify({ id, profile: unscopedOwner }))
+    }
+    assert.equal(url.searchParams.get('profile'), 'work')
+    return outgoing.end(
+      JSON.stringify(
+        url.pathname.endsWith('/runs')
+          ? { runs: [{ id: 'saved', source: 'cron_output', started_at: 2 }] }
+          : { id, profile: owner },
+      ),
+    )
+  }).listen(0, '127.0.0.1')
+  t.after(() => upstream.close())
+  await once(upstream, 'listening')
+
+  const upstreamUrl = new URL(`http://127.0.0.1:${upstream.address().port}`)
+  const app = makeApp({
+    url: upstreamUrl,
+    key: 'fixture-gateway-key',
+    dashboard: { url: upstreamUrl, token: 'fixture-dashboard-token' },
+  })
+  const call = () =>
+    app.request(
+      `http://localhost/hermes/dashboard/api/cron/jobs/${id}/runs?profile=personal`,
+      { headers: { 'X-Hermes-Profile': 'default' } },
+      connection('127.0.0.1'),
+    )
+  const response = await call()
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).runs[0].id, 'saved')
+  owner = 'personal'
+  assert.equal((await call()).status, 404)
+
+  unscopedOwner = 'personal'
+  requests.length = 0
+  assert.equal((await call()).status, 404)
+  assert.deepEqual(requests, [`/api/cron/jobs/${id}`, '/p/personal/v1/capabilities'])
+})

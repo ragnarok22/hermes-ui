@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mergeChatActivity, readChatHistory } from '../src/lib/chat-history.ts'
+import { matchesChatMessage, mergeChatActivity, readChatHistory } from '../src/lib/chat-history.ts'
 
 function call(id, command) {
   return { id, function: { name: 'terminal', arguments: JSON.stringify({ command }) } }
@@ -41,6 +41,8 @@ test('restores parallel calls, thoughts and progress alongside the saved reply',
   const { activity } = messages[1]
   assert.deepEqual(activity.thoughts, ['I should inspect the workspace.', 'The Git check failed.'])
   assert.deepEqual(activity.updates, ['Checking the repo.'])
+  assert.equal(matchesChatMessage(messages[1], '2'), true)
+  assert.equal(matchesChatMessage(messages[1], '3'), false)
   assert.deepEqual(
     activity.tools.map(({ status, input, output }) => [status, input, output]),
     [

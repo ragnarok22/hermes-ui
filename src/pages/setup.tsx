@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Lock } from 'lucide-react'
+import { KeyRound, Lock } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { setupStatusKey, useSetupStatus } from '@/api/setup'
@@ -43,7 +43,21 @@ export function SetupPage({ redirect = false }: { redirect?: boolean }) {
             Connect one profile to get started. You can add more anytime.
           </p>
         </header>
-        {status.data ? (
+        {status.data && !token && (
+          <section className="grid gap-3 rounded-2xl border bg-sidebar px-4 py-4 text-sm">
+            <h2 className="flex items-center gap-2 font-medium">
+              <KeyRound aria-hidden="true" size={16} />
+              Open your private setup link
+            </h2>
+            <p className="text-muted-foreground">
+              Open the newest setup link from the Hermes UI logs. On Umbrel, go to{' '}
+              <strong className="font-medium text-foreground">Settings → Troubleshoot</strong> and
+              select the Hermes UI logs.
+            </p>
+            <p className="text-muted-foreground">The link changes when Hermes UI restarts.</p>
+          </section>
+        )}
+        {status.data && token && (
           <ConnectProfilesForm
             setup={status.data}
             token={token}
@@ -53,17 +67,30 @@ export function SetupPage({ redirect = false }: { redirect?: boolean }) {
             }}
             onAlreadyConfigured={() => void status.refetch()}
           />
-        ) : (
+        )}
+        {!status.data && (
           <RequestState
             loading={status.isPending}
             error={status.error}
             retry={() => void status.refetch()}
           />
         )}
-        <p className="flex items-center justify-center gap-1.5 text-center text-xs text-muted-foreground">
-          <Lock aria-hidden="true" size={14} />
-          Your keys are saved on the Hermes UI server.
-        </p>
+        <footer className="grid justify-items-center gap-2 text-center text-xs text-muted-foreground">
+          <a
+            href="https://github.com/ragnarok22/hermes-ui/blob/main/INSTALLATION.md#umbrelos"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-2 hover:text-foreground"
+          >
+            Setup help for Umbrel and other installs
+          </a>
+          {token && (
+            <p className="flex items-center gap-1.5">
+              <Lock aria-hidden="true" size={14} />
+              Your keys are saved on the Hermes UI server.
+            </p>
+          )}
+        </footer>
       </div>
     </main>
   )

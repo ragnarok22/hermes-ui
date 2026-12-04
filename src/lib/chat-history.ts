@@ -23,6 +23,7 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
   let tools: ToolCall[] = []
   let thoughts: string[] = []
   let updates: string[] = []
+  let updateIds: string[] = []
   let activityId: string | undefined
   // Provider call IDs can repeat in later steps, and a turn can have several batches of calls.
   const toolIds = new Set<string>()
@@ -32,7 +33,9 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
   function flush(id = activityId, text = '', sources?: CitationSource[]) {
     if (id === undefined) return
     const activity =
-      activityId === undefined ? undefined : { running: false, tools, thoughts, updates }
+      activityId === undefined
+        ? undefined
+        : { running: false, tools, thoughts, updates, ...(updateIds.length ? { updateIds } : {}) }
     messages.push({
       id,
       role: 'assistant',
@@ -43,6 +46,7 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
     tools = []
     thoughts = []
     updates = []
+    updateIds = []
     activityId = undefined
     toolIds.clear()
     pending.clear()
@@ -119,8 +123,10 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
         status: 'unconfirmed',
       })
     }
-    if (text && calls.length) updates.push(text)
-    else if (text) {
+    if (text && calls.length) {
+      updates.push(text)
+      updateIds.push(id)
+    } else if (text) {
       const sources = Array.isArray(row.content)
         ? row.content.flatMap((part: unknown) => {
             const source = isRecord(part) ? readCitationSource(part) : undefined
@@ -132,6 +138,12 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
   }
   flush()
   return messages
+}
+
+export function matchesChatMessage(message: Message, id: string) {
+  return (
+    message.id === id || (message.role === 'assistant' && message.activity?.updateIds?.includes(id))
+  )
 }
 
 export function mergeChatActivity(
@@ -171,5 +183,6 @@ export function mergeChatActivity(
     tools: [...tools, ...remaining],
     thoughts: [...thoughts, ...liveThoughts],
     updates: stored.updates,
+    updateIds: stored.updateIds,
   }
 }

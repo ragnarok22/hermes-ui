@@ -131,9 +131,11 @@ export function RunControlCard({
 export const ChatMessage = memo(function ChatMessage({
   message,
   searchMatch,
+  progressMatch,
 }: {
   message: Message
   searchMatch?: boolean
+  progressMatch?: string
 }) {
   const anchor = searchMatch ? { 'data-search-match': '', tabIndex: -1 } : undefined
   const highlight = searchMatch && 'ring-2 ring-info/60 ring-offset-4 ring-offset-background'
@@ -157,13 +159,22 @@ export const ChatMessage = memo(function ChatMessage({
     )
   }
 
+  const updateIndex = progressMatch
+    ? message.activity?.updateIds?.indexOf(progressMatch)
+    : undefined
   return (
     <article
       {...anchor}
       aria-label="Response from Hermes"
       className={cn('flex min-w-0 flex-col gap-3.5 rounded-lg', highlight)}
     >
-      {message.activity && <ToolActivity {...message.activity} />}
+      {message.activity && (
+        <ToolActivity
+          key={progressMatch}
+          {...message.activity}
+          targetUpdate={updateIndex === -1 ? undefined : updateIndex}
+        />
+      )}
       {message.text && (
         <>
           <Suspense fallback={<PlainResponse text={message.text} />}>

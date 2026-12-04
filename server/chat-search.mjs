@@ -35,14 +35,16 @@ function messageResults(rows, chat, messageOffset, pattern) {
     if (
       display_kind === 'hidden' ||
       (typeof id !== 'string' && typeof id !== 'number') ||
-      (role !== 'user' && role !== 'assistant') ||
-      (role === 'assistant' && messageToolCalls(row.tool_calls).length)
+      (role !== 'user' && role !== 'assistant')
     )
       continue
     const text = contentText(row.content)
     const match = snippet(role === 'user' ? readAttachmentHistory(text).text : text, pattern)
-    if (match)
-      results.push({ ...chat, kind: role, messageId: String(id), messageOffset, snippet: match })
+    if (match) {
+      const kind =
+        role === 'assistant' && messageToolCalls(row.tool_calls).length ? 'progress' : role
+      results.push({ ...chat, kind, messageId: String(id), messageOffset, snippet: match })
+    }
   }
   return results
 }
@@ -74,18 +76,26 @@ function isOffset(value) {
   return Number.isSafeInteger(value) && value >= 0
 }
 
+function windowKey(sessions) {
+  return createHash('sha256')
+    .update(JSON.stringify(sessions.map(({ id }) => id)))
+    .digest('hex')
+}
+
 export async function searchChats(c) {
   const payload = requestJson(c)
   const query = typeof payload?.query === 'string' ? payload.query.trim().replace(space, ' ') : ''
-  const { sessionOffset = 0, sessionIndex = 0, previousWindow } = payload?.cursor ?? {}
-  let { messageOffset = 0 } = payload?.cursor ?? {}
+  const { sessionId, windowKey: checkpointKey } = payload?.cursor ?? {}
+  let { sessionOffset = 0, sessionIndex, messageOffset = 0 } = payload?.cursor ?? {}
   if (
     !query ||
     query.length > chatSearchMaxLength ||
     !isOffset(sessionOffset) ||
-    !isOffset(sessionIndex) ||
+    (sessionIndex !== undefined && !isOffset(sessionIndex)) ||
     !isOffset(messageOffset) ||
-    (previousWindow !== undefined && !/^[a-f0-9]{64}$/.test(previousWindow))
+    (sessionId !== undefined && (typeof sessionId !== 'string' || !sessionId)) ||
+    (checkpointKey !== undefined &&
+      (typeof checkpointKey !== 'string' || !/^[a-f0-9]{64}$/.test(checkpointKey) || !sessionId))
   )
     return c.json({ error: 'Invalid chat search.' }, 400, noStore)
 
@@ -96,38 +106,65 @@ export async function searchChats(c) {
   const unfinished = new AbortController()
   const signal = AbortSignal.any([requestSignal, deadline, unfinished.signal])
   try {
-    const page = await gatewayPage(
-      connection,
-      '/api/sessions',
-      new URLSearchParams({ limit: String(batchSize), offset: String(sessionOffset) }),
-      signal,
-    )
-    const window = page.data.slice(0, batchSize)
-    const windowKey = createHash('sha256')
-      .update(JSON.stringify(window.map(({ id }) => id)))
-      .digest('hex')
-    // Search backfilled pins on the first page. Later pages can repeat those
-    // pins even after the ordinary history has been exhausted.
-    if (
-      (page.offset !== undefined && page.offset !== sessionOffset) ||
-      previousWindow === windowKey
-    )
-      return c.json({ results: [] }, 200, noStore)
+    async function readWindow(offset) {
+      const page = await gatewayPage(
+        connection,
+        '/api/sessions',
+        new URLSearchParams({ limit: String(batchSize), offset: String(offset) }),
+        signal,
+      )
+      const window = page.data.slice(0, batchSize)
+      return {
+        window,
+        sessions: offset === 0 ? page.data : window,
+        hasMore: window.length === batchSize || (window.length > 0 && page.has_more),
+        valid: page.offset === undefined || page.offset === offset,
+      }
+    }
 
-    const sessions = sessionOffset === 0 ? page.data : window
+    const atBoundary = Boolean(
+      checkpointKey && sessionIndex === undefined && sessionOffset >= batchSize,
+    )
+    const [currentWindow, previousWindow] = await Promise.all([
+      readWindow(sessionOffset),
+      atBoundary ? readWindow(sessionOffset - batchSize) : undefined,
+    ])
+    let listing = currentWindow
+    if (checkpointKey) {
+      const checkpoint = previousWindow ?? listing
+      const rows = atBoundary ? checkpoint.window : checkpoint.sessions
+      const anchor = atBoundary ? rows.at(-1) : rows[sessionIndex ?? 0]
+      if (!checkpoint.valid || anchor?.id !== sessionId || windowKey(rows) !== checkpointKey) {
+        // Activity or deletion changed the order. Revisit the head so a chat
+        // that moved across the cursor is not skipped. The client deduplicates hits.
+        if (sessionOffset !== 0) listing = await readWindow(0)
+        sessionOffset = 0
+        sessionIndex = undefined
+        messageOffset = 0
+      } else if (atBoundary && windowKey(listing.window) === checkpointKey) {
+        // Once the regular list ends, Hermes can keep returning backfilled pins.
+        return c.json({ results: [] }, 200, noStore)
+      }
+    }
+    if (!listing.valid) return c.json({ results: [] }, 200, noStore)
+
+    const { sessions } = listing
     const results = []
-    let index = sessionIndex
+    let index = sessionIndex ?? 0
+    let partial = false
     let reads = 0
+    let processed = 0
     let prefetched
 
     async function readTranscript(session, offset) {
       reads++
       try {
         const [path, search] = transcriptPagePath(session.id, offset).split('?')
-        return { transcript: await gatewayPage(connection, path, search, signal, true) }
-      } catch (error) {
+        const transcriptSignal = AbortSignal.any([signal, AbortSignal.timeout(8_000)])
+        return await gatewayPage(connection, path, search, transcriptSignal, true)
+      } catch {
         // A prefetched failure matters only if the scan reaches that conversation.
-        return { error }
+        return null
       }
     }
 
@@ -135,7 +172,8 @@ export async function searchChats(c) {
       if (index >= sessions.length || results.length >= 40) return
       const usePrefetch = prefetched?.index === index
       if (!usePrefetch && reads >= batchSize) return
-      signal.throwIfAborted()
+      requestSignal.throwIfAborted()
+      if (deadline.aborted) return
       const session = sessions[index]
       const current = usePrefetch ? prefetched.read : readTranscript(session, messageOffset)
       if (usePrefetch) prefetched = undefined
@@ -145,14 +183,18 @@ export async function searchChats(c) {
         prefetched = { index: index + 1, read: readTranscript(sessions[index + 1], 0) }
       }
 
-      const outcome = await current
-      if ('error' in outcome) throw outcome.error
-      const { transcript } = outcome
+      const transcript = await current
+      requestSignal.throwIfAborted()
+      if (!transcript && deadline.aborted) return
+      processed++
+      if (!transcript) partial = true
       const chat = {
         sessionId: session.id,
         title: session.title || session.preview || 'Conversation',
       }
-      const matches = messageResults(transcript.data, chat, messageOffset, pattern)
+      const matches = transcript
+        ? messageResults(transcript.data, chat, messageOffset, pattern)
+        : []
       results.push(...matches)
       if (!messageOffset && !matches.length) {
         const title = session.title && snippet(session.title, pattern)
@@ -160,8 +202,8 @@ export async function searchChats(c) {
         if (title) results.push({ ...chat, kind: 'title', snippet: title })
         else if (preview) results.push({ ...chat, kind: 'preview', snippet: preview })
       }
-      const nextOffset = nextTranscriptOffset(transcript, messageOffset)
-      if (nextOffset === undefined) {
+      const nextOffset = transcript && nextTranscriptOffset(transcript, messageOffset)
+      if (!nextOffset) {
         index++
         messageOffset = 0
       } else {
@@ -171,16 +213,25 @@ export async function searchChats(c) {
     }
 
     await scanNext()
+    if (!processed && deadline.aborted)
+      return c.json({ error: 'Chat search timed out.' }, 504, noStore)
     let next
     if (index < sessions.length)
-      next = { sessionOffset, sessionIndex: index, messageOffset, previousWindow }
-    else if (window.length === batchSize || (window.length > 0 && page.has_more))
+      next = {
+        sessionOffset,
+        sessionIndex: index,
+        sessionId: sessions[index].id,
+        messageOffset,
+        windowKey: windowKey(sessions),
+      }
+    else if (listing.hasMore)
       next = {
         sessionOffset: sessionOffset + batchSize,
+        sessionId: listing.window.at(-1).id,
         messageOffset: 0,
-        previousWindow: windowKey,
+        windowKey: windowKey(listing.window),
       }
-    return c.json({ results, next }, 200, noStore)
+    return c.json({ results, next, partial: partial || undefined }, 200, noStore)
   } catch (error) {
     if (requestSignal.aborted) return c.body(null, 499)
     if (deadline.aborted) return c.json({ error: 'Chat search timed out.' }, 504, noStore)

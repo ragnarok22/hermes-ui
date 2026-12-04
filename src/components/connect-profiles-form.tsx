@@ -287,7 +287,7 @@ export function ConnectProfilesForm({
   onCancel,
 }: {
   setup?: Extract<SetupStatus, { configured: false }>
-  token?: string | null
+  token?: string
   onConnected: (status: ConnectedProfiles, id: string) => void
   onAlreadyConfigured?: () => void
   onCancel?: () => void
@@ -301,7 +301,6 @@ export function ConnectProfilesForm({
   const nextSlot = useRef(1)
   const inFlight = useRef<AbortController>(null)
   const inDialog = Boolean(onCancel)
-  const disabled = checking || token === null
   const canAddRow = rows.length < 16
   const suggestions = useProfileSuggestions(token)
   const { url, profile } = gatewayConnection(address)
@@ -338,7 +337,7 @@ export function ConnectProfilesForm({
   }
 
   async function submit(onlyVerified = false) {
-    if (token === null || inFlight.current) return
+    if (inFlight.current) return
     const submitting = onlyVerified ? verified : selected
     const controller = new AbortController()
     inFlight.current = controller
@@ -367,6 +366,7 @@ export function ConnectProfilesForm({
             (code) =>
               code === 'gateway_incompatible' ||
               code === 'gateway_timeout' ||
+              code === 'gateway_unreachable' ||
               code === 'profile_unavailable',
           )
         )
@@ -394,8 +394,13 @@ export function ConnectProfilesForm({
       className="grid gap-4"
       aria-busy={checking}
     >
-      <fieldset disabled={disabled} className="grid min-w-0 gap-3">
+      <fieldset disabled={checking} className="grid min-w-0 gap-3">
         <legend className="sr-only">Profiles to connect</legend>
+        {setup?.gatewayOrigin && (
+          <p className="text-sm text-muted-foreground">
+            Gateway server <code className="text-xs break-all">{setup.gatewayOrigin}</code>
+          </p>
+        )}
         {setup?.needsUrl && (
           <GatewayAddressField
             address={address}
@@ -465,11 +470,6 @@ export function ConnectProfilesForm({
           </Button>
         )}
       </fieldset>
-      {token === null && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Open the private setup link printed by Hermes UI to continue.
-        </p>
-      )}
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -477,7 +477,7 @@ export function ConnectProfilesForm({
       )}
       <ProfileFormActions
         checking={checking}
-        disabled={disabled}
+        disabled={checking}
         onCancel={onCancel}
         onContinue={!checking && verified.length > 0 ? () => void submit(true) : undefined}
       />

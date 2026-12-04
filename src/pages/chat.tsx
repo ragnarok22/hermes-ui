@@ -33,11 +33,12 @@ import {
 import { savedTurnMessages, useRuns, useRunState, type LiveTurn } from '@/hooks/use-hermes-runs'
 import type { RunPrompt } from '@/lib/chat-attachments'
 import { chatPreview, newChatGreetings, suggestions } from '@/lib/chat-copy'
-import { mergeChatActivity } from '@/lib/chat-history'
+import { matchesChatMessage, mergeChatActivity } from '@/lib/chat-history'
 import type { AssistantMessage, ChatActivity, Message, UserMessage } from '@/lib/chat-types'
 import { isMeteredModel } from '@/lib/model-billing'
 import { openingChat, rememberOpeningChat, runTracking } from '@/lib/tracked-runs'
 import { useSelectedModel, useSelectModel } from '@/stores/model-selection'
+import { readMessageSearchHash, type MessageSearchTarget } from '../../shared/chat-search.ts'
 import { conversationPageTitle, homePageTitle } from '../../shared/page-metadata.ts'
 
 const greetingStorageKey = 'hermes-ui:new-chat-greeting'
@@ -210,18 +211,28 @@ const MessageHistory = memo(function MessageHistory({
   messages,
   messageWithActivity,
   targetId,
+  locationKey,
 }: {
   messages: Message[]
   messageWithActivity?: AssistantMessage
   targetId?: string
+  locationKey: string
 }) {
-  return messages.map((message) => (
-    <ChatMessage
-      key={message.id}
-      message={messageWithActivity?.id === message.id ? messageWithActivity : message}
-      searchMatch={message.id === targetId}
-    />
-  ))
+  return messages.map((stored) => {
+    const message = messageWithActivity?.id === stored.id ? messageWithActivity : stored
+    const progressMatch =
+      targetId && message.id !== targetId && matchesChatMessage(message, targetId)
+        ? targetId
+        : undefined
+    return (
+      <ChatMessage
+        key={progressMatch ? `${message.id}:${locationKey}` : message.id}
+        message={message}
+        searchMatch={message.id === targetId}
+        progressMatch={progressMatch}
+      />
+    )
+  })
 })
 
 function visibleTurnActivity(
@@ -288,35 +299,45 @@ function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
 }
 
 type ThreadSession = { id: string; title: string; model?: string; messages: Message[] }
+type TranscriptRequest = { loading: boolean; error: Error | null; retry: () => void }
 
 const ThreadHistory = memo(function ThreadHistory({
   session,
   messageWithActivity,
   scroll,
   onSearchMatch,
+  target,
+  transcriptRequest,
 }: {
   session: ThreadSession
   messageWithActivity?: AssistantMessage
   scroll: RefObject<HTMLDivElement | null>
   onSearchMatch: () => void
+  target?: MessageSearchTarget
+  transcriptRequest?: TranscriptRequest
 }) {
-  const { hash, key: locationKey } = useLocation()
-  const anchor = new URLSearchParams(hash.slice(1))
-  const targetId = anchor.get('message') || undefined
-  const offset = Number(anchor.get('offset'))
-  const inHistory = Boolean(targetId && session.messages.some(({ id }) => id === targetId))
-  const context = useMessageContext(
-    session.id,
-    targetId && !inHistory
-      ? { id: targetId, offset: Number.isSafeInteger(offset) && offset >= 0 ? offset : 0 }
-      : undefined,
+  const { key: locationKey } = useLocation()
+  const targetId = target?.id
+  const inHistory = Boolean(
+    targetId && session.messages.some((message) => matchesChatMessage(message, targetId)),
   )
-  const hasTarget = inHistory || Boolean(context.data?.length)
+  const context = useMessageContext(session.id, inHistory ? undefined : target)
+  const contextMatch =
+    targetId && context.data?.find((message) => matchesChatMessage(message, targetId))
+  const contextMatchId = contextMatch ? contextMatch.id : undefined
+  const hasTarget = inHistory || contextMatchId !== undefined
   const earlierMessages = useMemo(() => {
-    if (!context.data?.length) return []
+    if (!contextMatchId || !context.data) return []
     const recent = new Set(session.messages.map(({ id }) => id))
-    return context.data.filter(({ id }) => !recent.has(id))
-  }, [context.data, session.messages])
+    return context.data.filter(({ id }) => id === contextMatchId || !recent.has(id))
+  }, [context.data, contextMatchId, session.messages])
+  const currentMessages = useMemo(
+    () =>
+      contextMatchId
+        ? session.messages.filter(({ id }) => id !== contextMatchId)
+        : session.messages,
+    [contextMatchId, session.messages],
+  )
 
   useEffect(() => {
     if (!targetId || !hasTarget) return
@@ -347,27 +368,75 @@ const ThreadHistory = memo(function ThreadHistory({
       {earlierMessages.length > 0 && (
         <section aria-label="Earlier messages" className="flex flex-col gap-7">
           <p className="text-xs font-medium text-muted-foreground">Earlier messages</p>
-          <MessageHistory messages={earlierMessages} targetId={targetId} />
+          <MessageHistory
+            messages={earlierMessages}
+            targetId={targetId}
+            locationKey={locationKey}
+          />
           <p className="border-t pt-3 text-xs font-medium text-muted-foreground">
             Current transcript
           </p>
         </section>
       )}
+      {transcriptRequest && <RequestState {...transcriptRequest} />}
       <MessageHistory
-        messages={session.messages}
+        messages={currentMessages}
         messageWithActivity={messageWithActivity}
         targetId={targetId}
+        locationKey={locationKey}
       />
     </>
   )
 })
 
+function TurnStatus({ id, turn }: { id: string; turn: LiveTurn }) {
+  const runs = useRuns()
+  return (
+    <>
+      {turn.controls.map((control) => (
+        <RunControlCard
+          key={control.key}
+          control={control}
+          onRespond={(value) => runs.respond(id, control, value)}
+        />
+      ))}
+      {turn.review && (
+        <RunReviewNotice
+          review={turn.review}
+          onReview={() => void runs.markReviewed(id)}
+          onCheck={() => runs.reconnect(id)}
+        />
+      )}
+      {turn.reviewed && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Run marked as reviewed.
+        </p>
+      )}
+      {turn.checking && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Checking run status…
+        </p>
+      )}
+      {turn.error && (
+        <RequestState
+          error={new Error(turn.error)}
+          retry={turn.disconnected ? () => runs.reconnect(id) : undefined}
+        />
+      )}
+    </>
+  )
+}
+
 function ChatThread({
   session,
   estimatedCost,
+  target,
+  transcriptRequest,
 }: {
   session: ThreadSession
   estimatedCost?: number | null
+  target?: MessageSearchTarget
+  transcriptRequest?: TranscriptRequest
 }) {
   const [draft, setDraft] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
@@ -408,7 +477,11 @@ function ChatThread({
 
   return (
     <>
-      <TopBar action={<ShareChat id={session.id} messages={session.messages} />}>
+      <TopBar
+        action={
+          transcriptRequest ? undefined : <ShareChat id={session.id} messages={session.messages} />
+        }
+      >
         <ModelPicker savedModel={session.model} sessionId={session.id} />
       </TopBar>
       <div
@@ -426,39 +499,12 @@ function ChatThread({
             messageWithActivity={messageWithActivity}
             scroll={scroll}
             onSearchMatch={pauseAutoScroll}
+            target={target}
+            transcriptRequest={transcriptRequest}
           />
           {pendingUser && <ChatMessage key={pendingUser.id} message={pendingUser} />}
           {pendingAssistant && <ChatMessage key={pendingAssistant.id} message={pendingAssistant} />}
-          {turn?.controls.map((control) => (
-            <RunControlCard
-              key={control.key}
-              control={control}
-              onRespond={(value) => runs.respond(session.id, control, value)}
-            />
-          ))}
-          {turn?.review && (
-            <RunReviewNotice
-              review={turn.review}
-              onReview={() => void runs.markReviewed(session.id)}
-              onCheck={() => runs.reconnect(session.id)}
-            />
-          )}
-          {turn?.reviewed && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Run marked as reviewed.
-            </p>
-          )}
-          {turn?.checking && (
-            <p role="status" className="text-sm text-muted-foreground">
-              Checking run status…
-            </p>
-          )}
-          {turn?.error && (
-            <RequestState
-              error={new Error(turn.error)}
-              retry={turn.disconnected ? () => runs.reconnect(session.id) : undefined}
-            />
-          )}
+          {turn && <TurnStatus id={session.id} turn={turn} />}
           <p
             className="flex items-center gap-2.5 text-sm text-muted-foreground empty:absolute"
             role="status"
@@ -485,7 +531,7 @@ function ChatThread({
             draft={draft}
             setDraft={setDraft}
             busy={busy}
-            blocked={blocked}
+            blocked={blocked || Boolean(transcriptRequest)}
             stopping={turn?.stopping}
             estimatedCost={estimatedCost}
             onSend={submit}
@@ -508,11 +554,35 @@ function useConversationTitle(title?: string | null) {
 
 const emptyMessages: Message[] = []
 
+function useConversationTranscript(id: string, target?: MessageSearchTarget) {
+  const messages = useMessages(id)
+  const request = messages.data
+    ? undefined
+    : {
+        loading: messages.isPending || messages.isFetching,
+        error:
+          target && messages.error
+            ? new Error('Could not load the current transcript. Retry to continue chatting.', {
+                cause: messages.error,
+              })
+            : messages.error,
+        retry: () => void messages.refetch(),
+      }
+  return {
+    messages: messages.data ?? emptyMessages,
+    request,
+    loading: !target && messages.isLoading,
+    error: target ? undefined : request?.error,
+  }
+}
+
 export function Conversation() {
   const { id = '' } = useParams()
+  const { hash } = useLocation()
+  const target = useMemo(() => readMessageSearchHash(hash), [hash])
   const session = useSession(id)
-  const messages = useMessages(id)
-  const firstMessage = messages.data?.find(
+  const transcript = useConversationTranscript(id, target)
+  const firstMessage = transcript.messages.find(
     (message): message is UserMessage => message.role === 'user',
   )
   const openingPreview = useRunState((turns) => turns[id]?.openingPreview)
@@ -520,9 +590,8 @@ export function Conversation() {
   useConversationTitle(title)
   const { data: catalog } = useModels()
   const selection = useSelectedModel(id)
-  const error =
-    (session.data ? undefined : session.error) ?? (messages.data ? undefined : messages.error)
-  if (session.isLoading || messages.isLoading || error)
+  const error = (session.data ? undefined : session.error) ?? transcript.error
+  if (session.isLoading || transcript.loading || error)
     return (
       <>
         <TopBar />
@@ -532,7 +601,7 @@ export function Conversation() {
             error={error}
             retry={() => {
               void session.refetch()
-              void messages.refetch()
+              transcript.request?.retry()
             }}
           />
         </div>
@@ -543,10 +612,18 @@ export function Conversation() {
     id,
     title,
     model: session.data.model ?? undefined,
-    messages: messages.data ?? emptyMessages,
+    messages: transcript.messages,
   }
   const estimatedCost = isMeteredModel(catalog, selection, session.data.model)
     ? session.data.estimated_cost_usd
     : undefined
-  return <ChatThread key={id} session={view} estimatedCost={estimatedCost} />
+  return (
+    <ChatThread
+      key={id}
+      session={view}
+      estimatedCost={estimatedCost}
+      target={target}
+      transcriptRequest={transcript.request}
+    />
+  )
 }

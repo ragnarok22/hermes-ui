@@ -108,6 +108,17 @@ Maintainers push a new `v`-prefixed, Docker-compatible tag from a commit contain
 
 The tagged commit must pass the same Node.js 24 checks and Docker smoke test as pull requests before any image is published. The workflow then checks anonymous access to the image before publishing the GitHub Release with generated notes and `compose.yaml` attached. To add a Markdown description above the generated notes, use an annotated tag: `git tag -a v1.2.3 --cleanup=verbatim -F release-notes.md`. GitHub creates the package as private on its first push: make the package public in its settings, then rerun the failed workflow.
 
+## UmbrelOS
+
+1. In the Umbrel App Store, add [Carlos Lugones’s Community App Store](https://github.com/CarlosLugones/hermes-ui-umbrel-app) and install **Hermes UI** alongside **Hermes Agent**.
+2. In the Hermes Agent app’s data folder, open `hermes/.env`. Set `API_SERVER_HOST=0.0.0.0` and restart **Hermes Agent** so the API can listen on Umbrel’s app network. Keep the API port internal to that network.
+3. In Umbrel, go to **Settings → Troubleshoot** and open the **Hermes UI** logs. Open the newest link labeled `Open the private first-run setup link`. It uses your Umbrel’s `.local` hostname and port `18891`. Keep the `#token=…` part when copying the link.
+4. Paste the `API_SERVER_KEY` from the same Hermes Agent `.env` file and select **Connect**. The package already points to `http://hermes-agent_web_1:8642` inside Umbrel. Port `8080` is the internal web port of Hermes UI.
+
+- **The app won’t open:** Use the `.local` address printed in the logs; the current package accepts that browser address rather than the device IP or a Tailscale address.
+- **Hermes UI can’t reach the gateway:** Check that Hermes Agent is running, `API_SERVER_ENABLED=true` is set, and you restarted Hermes Agent after changing `API_SERVER_HOST`.
+- **Hermes rejects the key:** Copy only the value of `API_SERVER_KEY` from the Hermes Agent profile you are connecting.
+
 ## CasaOS and Unraid
 
 Both templates use the stable Docker image and host networking. Hermes UI listens on `127.0.0.1:8080` and needs an existing [Hermes Agent gateway with its API enabled](#enable-the-hermes-api). If Hermes Agent runs directly on the NAS, the UI can reach its gateway on `http://127.0.0.1:8642`. For an agent in a separate container or on another machine, use a private gateway URL reachable from the NAS.

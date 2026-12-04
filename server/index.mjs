@@ -116,19 +116,54 @@ function dashboardRoutes(app, config, relay) {
   ])
   // Multiplexed gateway URLs select a profile explicitly. Otherwise the Dashboard
   // is expected to be running on the same profile as the gateway.
-  const cronSearch = () => {
+  const cronProfile = () => {
     const gateway = config.url && splitGatewayUrl(config.url)
-    const profile = config.dashboard?.profile ?? (gateway?.base !== config.url && gateway?.profile)
+    return (
+      config.dashboard?.profile ?? (gateway?.base !== config.url ? gateway?.profile : undefined)
+    )
+  }
+  const cronSearch = () => {
+    const profile = cronProfile()
     return profile ? new URLSearchParams({ profile }).toString() : ''
   }
+
+  async function historyProfile(c, path, id) {
+    const explicit = cronProfile()
+    if (explicit) return explicit
+    const owner = await send(c, path)
+    if (!owner.ok) return owner
+    const job = await owner.json().catch(() => null)
+    const profile = job?.profile
+    if (job?.id !== id || !validProfile(profile)) return c.notFound()
+    if (profile === defaultProfile) return profile
+    if (config.profileKeys?.has(profile)) return c.notFound()
+
+    // A dedicated gateway can be connected as the local "default" while
+    // serving a named profile. Verify the candidate from the Dashboard against
+    // the gateway with this connection's credentials before reading any runs.
+    const { url, key } = c.get('hermesConnection')
+    const capabilities = await relay(
+      c,
+      upstreamUrl(url, `/p/${profile}/v1/capabilities`),
+      new Headers({ Authorization: `Bearer ${key}` }),
+    )
+    if ([401, 403, 404].includes(capabilities.status)) return c.notFound()
+    if (!capabilities.ok) return capabilities
+    const data = await capabilities.json().catch(() => null)
+    return data?.object === 'hermes.api_server.capabilities' && data.auth?.required === true
+      ? profile
+      : c.notFound()
+  }
+
   app.get('/hermes/dashboard/api/cron/delivery-targets', (c) =>
     send(c, '/api/cron/delivery-targets', { search: cronSearch() }),
   )
   app.get('/hermes/dashboard/api/cron/jobs/:id/runs', async (c) => {
     const id = c.req.param('id')
     if (!/^[a-f0-9]{12}$/.test(id)) return c.notFound()
-    const profile = c.get('hermesConnection').id
     const path = `${cronPath}/${id}`
+    const profile = await historyProfile(c, path, id)
+    if (typeof profile !== 'string') return profile
     const history = await send(c, `${path}/runs`, {
       search: new URLSearchParams({ profile, limit: '20' }).toString(),
     })

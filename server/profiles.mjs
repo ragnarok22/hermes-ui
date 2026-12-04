@@ -50,6 +50,7 @@ export function setupStatus(config) {
     configured: false,
     needsUrl: !config.url,
     needsKey: !config.key,
+    gatewayOrigin: config.url?.origin,
     legacyProfile: config.url && splitGatewayUrl(config.url).profile,
   }
 }

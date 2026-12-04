@@ -122,13 +122,27 @@ function ActivityText({
   label,
   icon: Icon,
   entries,
+  targetIndex,
 }: {
   label: string
   icon: typeof Brain
   entries: string[]
+  targetIndex?: number
 }) {
+  const content =
+    targetIndex === undefined ? (
+      entries.join('\n\n')
+    ) : (
+      <>
+        {targetIndex > 0 && `${entries.slice(0, targetIndex).join('\n\n')}\n\n`}
+        <span data-search-match="" tabIndex={-1} className="rounded-sm bg-info/15 text-foreground">
+          {entries[targetIndex]}
+        </span>
+        {targetIndex < entries.length - 1 && `\n\n${entries.slice(targetIndex + 1).join('\n\n')}`}
+      </>
+    )
   return (
-    <TraceCollapsible>
+    <TraceCollapsible defaultOpen={targetIndex !== undefined}>
       <TraceCollapsibleTrigger>
         <TraceLine>
           <TraceIcon>
@@ -143,7 +157,7 @@ function ActivityText({
           tabIndex={0}
           className="max-h-64 overflow-auto rounded-lg bg-muted/70 p-3 text-sm whitespace-pre-wrap wrap-anywhere"
         >
-          {entries.join('\n\n')}
+          {content}
         </p>
       </TraceCollapsibleContent>
     </TraceCollapsible>
@@ -156,8 +170,11 @@ export const ToolActivity = memo(function ToolActivity({
   tools,
   thoughts,
   updates,
-}: ChatActivity) {
-  const [open, setOpen] = useState<boolean>()
+  targetUpdate,
+}: ChatActivity & { targetUpdate?: number }) {
+  const [open, setOpen] = useState<boolean | undefined>(
+    targetUpdate === undefined ? undefined : true,
+  )
   const failed = tools.filter((tool) => tool.status === 'failed').length
   const denied = tools.filter((tool) => tool.status === 'denied').length
 
@@ -190,7 +207,12 @@ export const ToolActivity = memo(function ToolActivity({
               <ActivityText label="Reasoning" icon={Brain} entries={thoughts} />
             ) : null}
             {updates?.length ? (
-              <ActivityText label="Progress updates" icon={MessageSquareText} entries={updates} />
+              <ActivityText
+                label="Progress updates"
+                icon={MessageSquareText}
+                entries={updates}
+                targetIndex={targetUpdate}
+              />
             ) : null}
             {tools.map((tool) => (
               <ToolRow key={tool.id} tool={tool} running={running} />

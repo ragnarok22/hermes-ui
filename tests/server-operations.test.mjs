@@ -105,6 +105,51 @@ test('setup, gateway and Dashboard preserve their upstream base paths', async (t
   ])
 })
 
+test('setup shows the preset gateway origin and distinguishes connection failures from invalid replies', async (t) => {
+  t.mock.method(console, 'warn', () => {})
+  let reply
+  let redirected = false
+  const base = await upstream(t, (request, response) => {
+    if (request.url === '/redirect-target') {
+      redirected = true
+      return response.end()
+    }
+    if (reply === 'unreachable') return response.destroy()
+    if (reply === 'redirect') response.writeHead(302, { Location: '/redirect-target' })
+    response.end('<html>Not the Hermes API</html>')
+  })
+  const call = await runApp(
+    t,
+    { url: new URL(`${base}/private-base/p/work`) },
+    undefined,
+    Buffer.from('fixture-setup'),
+  )
+  const status = await call('/ui-api/setup/status')
+  assert.deepEqual(await status.json(), {
+    configured: false,
+    needsUrl: false,
+    needsKey: true,
+    gatewayOrigin: base,
+    legacyProfile: 'work',
+  })
+
+  for (const [replyType, error] of [
+    ['unreachable', 'gateway_unreachable'],
+    ['html', 'gateway_incompatible'],
+    ['redirect', 'gateway_incompatible'],
+  ]) {
+    reply = replyType
+    const response = await call('/ui-api/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Hermes-Setup-Token': 'fixture-setup' },
+      body: JSON.stringify({ profiles: [{ id: 'work', key: 'fixture-key' }] }),
+    })
+    assert.equal(response.status, 422)
+    assert.deepEqual(await response.json(), { code: 'profiles_failed', errors: [error] })
+  }
+  assert.equal(redirected, false)
+})
+
 test('connects and persists multiple profiles without mixing keys, streams, or Dashboard data', async (t) => {
   const seen = []
   const base = await upstream(t, (request, response) => {

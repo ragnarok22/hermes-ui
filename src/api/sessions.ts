@@ -12,7 +12,8 @@ import {
 } from '../../shared/chat-transcript.ts'
 import { ApiError, json, request } from './client.ts'
 import { useProfile } from './profile-context.ts'
-import { readChatHistory, type WireMessage } from '../lib/chat-history.ts'
+import type { MessageSearchTarget } from '../../shared/chat-search.ts'
+import { matchesChatMessage, readChatHistory, type WireMessage } from '../lib/chat-history.ts'
 
 export type HermesSession = {
   id: string
@@ -310,7 +311,7 @@ export function useMessages(id: string) {
   return useQuery({ ...messagesQuery(id, profile), enabled: Boolean(id) })
 }
 
-export function useMessageContext(id: string, target?: { id: string; offset: number }) {
+export function useMessageContext(id: string, target?: MessageSearchTarget) {
   const profile = useProfile()?.id
   return useQuery({
     queryKey: ['hermes', 'message-context', id, target?.id, target?.offset],
@@ -325,7 +326,7 @@ export function useMessageContext(id: string, target?: { id: string; offset: num
         })
       const aroundTarget = (page: TranscriptPage) => {
         const messages = readChatHistory(page.data)
-        const index = messages.findIndex((message) => message.id === target.id)
+        const index = messages.findIndex((message) => matchesChatMessage(message, target.id))
         if (index !== -1) return messages.slice(Math.max(0, index - 8), index + 9)
       }
       const hinted = target.offset ? await read(target.offset) : undefined

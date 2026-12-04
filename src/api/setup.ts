@@ -4,7 +4,13 @@ import { json } from './client'
 export type ConnectedProfiles = { configured: true; profiles: string[]; legacyProfile?: string }
 export type SetupStatus =
   | ConnectedProfiles
-  | { configured: false; needsUrl: boolean; needsKey: boolean; legacyProfile?: string }
+  | {
+      configured: false
+      needsUrl: boolean
+      needsKey: boolean
+      gatewayOrigin?: string
+      legacyProfile?: string
+    }
 
 export const setupStatusKey = ['ui', 'setup'] as const
 export const defaultGatewayAddress = '127.0.0.1:8642'
@@ -12,15 +18,19 @@ export const defaultGatewayAddress = '127.0.0.1:8642'
 const errors = {
   already_configured: 'Hermes UI is already configured.',
   setup_in_progress: 'A connection check is in progress. Try again in a moment.',
-  setup_link_required: 'Open the private setup link printed by Hermes UI.',
+  setup_link_required:
+    'This setup link is no longer valid. Open the newest one in the Hermes UI logs.',
   invalid_url: 'Enter an HTTP or HTTPS address without /v1.',
   invalid_profile: 'Enter the profile name as it appears in Hermes.',
   invalid_profiles: 'Enter at least one profile and its API key.',
   duplicate_profile: 'This profile has already been entered or connected.',
   invalid_key: 'Enter the API key from this Hermes profile.',
   key_rejected: 'Hermes rejected this key. Use the API_SERVER_KEY for this profile.',
-  gateway_timeout: 'Hermes did not respond in time. Check that the gateway is running.',
-  gateway_incompatible: 'Could not reach the Hermes API. Check the address and try again.',
+  gateway_timeout: 'The Hermes gateway did not respond in time. Check that it is running.',
+  gateway_unreachable:
+    'Hermes UI could not reach the gateway. Check that the Hermes API is enabled and reachable from the Hermes UI server.',
+  gateway_incompatible:
+    'The server did not return a compatible Hermes API response. Check the gateway address and Hermes Agent version.',
   gateway_auth_disabled: 'Set API_SERVER_KEY on the gateway so it can verify the key.',
   profile_unavailable:
     'This profile is not available on the gateway. Check its name and that it is running.',
@@ -62,10 +72,9 @@ export function useSetupStatus() {
   })
 }
 
-export function useProfileSuggestions(token: string | null | undefined) {
+export function useProfileSuggestions(token?: string) {
   return useQuery({
     queryKey: ['ui', 'profile-suggestions', token !== undefined],
-    enabled: token !== null,
     staleTime: 30_000,
     queryFn: async ({ signal }): Promise<string[]> => {
       const response = await fetch('/ui-api/profiles/suggestions', {

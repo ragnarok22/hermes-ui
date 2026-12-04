@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { MessageSquare, Search } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { json, request } from '@/api/client'
 import { useProfile, useProfilePath } from '@/api/profile-context'
@@ -16,6 +16,7 @@ const initialCursor: ChatSearchCursor = { sessionOffset: 0, messageOffset: 0 }
 const matchLabels = {
   user: 'You',
   assistant: 'Hermes',
+  progress: 'Progress update',
   title: 'Chat title',
   preview: 'Chat preview',
 }
@@ -63,29 +64,40 @@ function SearchMatches({ query, onSelect }: { query: string; onSelect: (jump?: b
     retry: false,
   })
   const lastPage = data?.pages.at(-1)
-  const lastPageEmpty = lastPage?.results.length === 0
+  const { results, lastPageHasNewResults, partial } = useMemo(() => {
+    const results = new Map<string, ChatSearchPage['results'][number]>()
+    let lastPageHasNewResults = false
+    let partial = false
+    for (const page of data?.pages ?? []) {
+      const previousSize = results.size
+      for (const result of page.results) {
+        const key = JSON.stringify([
+          result.sessionId,
+          'messageId' in result ? result.messageId : null,
+        ])
+        results.set(key, result)
+      }
+      lastPageHasNewResults = results.size > previousSize
+      partial ||= Boolean(page.partial)
+    }
+    return { results, lastPageHasNewResults, partial }
+  }, [data])
   useEffect(() => {
-    // A batch can contain no hits even when there are matching older chats.
-    if (hasNextPage && lastPage?.results.length === 0 && !isFetching && !error)
+    // Empty batches and batches repeated after a listing change can both
+    // precede new hits in older chats.
+    if (hasNextPage && !lastPageHasNewResults && !isFetching && !error)
       void fetchNextPage({ cancelRefetch: false })
-  }, [lastPage, hasNextPage, isFetching, error, fetchNextPage])
-
-  const results = new Map(
-    data?.pages.flatMap(({ results }) =>
-      results.map(
-        (result) =>
-          [
-            JSON.stringify([result.sessionId, 'messageId' in result ? result.messageId : null]),
-            result,
-          ] as const,
-      ),
-    ),
-  )
+  }, [lastPage, lastPageHasNewResults, hasNextPage, isFetching, error, fetchNextPage])
   const fetchMore = () => void fetchNextPage({ cancelRefetch: false })
-  const searching = isFetching || (hasNextPage && lastPageEmpty && !error)
+  const searching = isFetching || (hasNextPage && !lastPageHasNewResults && !error)
 
   return (
     <div className="max-h-[45dvh] min-w-0 overflow-y-auto overscroll-contain">
+      {partial && (
+        <p role="status" className="px-2.5 py-2 text-xs text-muted-foreground">
+          Some chats couldn’t be searched. Results may be incomplete.
+        </p>
+      )}
       {results.size > 0 && (
         <ul aria-label="Search results" className="space-y-0.5">
           {[...results].map(([key, result]) => {
@@ -130,7 +142,13 @@ function SearchMatches({ query, onSelect }: { query: string; onSelect: (jump?: b
         <RequestState
           error={error}
           retry={data ? fetchMore : () => void refetch()}
-          empty={results.size === 0 ? 'No chats found.' : undefined}
+          empty={
+            results.size === 0
+              ? partial
+                ? 'No matches in the chats that could be searched.'
+                : 'No chats found.'
+              : undefined
+          }
         />
       )}
       {hasNextPage && !searching && !error && (
