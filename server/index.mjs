@@ -123,6 +123,53 @@ function dashboardRoutes(app, config, relay) {
   app.get('/hermes/dashboard/api/cron/delivery-targets', (c) =>
     send(c, '/api/cron/delivery-targets', { search: cronSearch() }),
   )
+  app.get('/hermes/dashboard/api/cron/jobs/:id/runs', async (c) => {
+    const id = c.req.param('id')
+    if (!/^[a-f0-9]{12}$/.test(id)) return c.notFound()
+    const profile = c.get('hermesConnection').id
+    const path = `${cronPath}/${id}`
+    const history = await send(c, `${path}/runs`, {
+      search: new URLSearchParams({ profile, limit: '20' }).toString(),
+    })
+    if (!history.ok) return history
+
+    // The Dashboard can fall back to another profile even with an explicit hint.
+    // Confirm the job's owner before returning history; output-only rows lack a profile.
+    const owner = await send(c, path, { search: new URLSearchParams({ profile }).toString() })
+    if (!owner.ok) return owner
+    const job = await owner.json().catch(() => null)
+    if (job?.id !== id || job.profile !== profile) return c.notFound()
+    const result = await history.json().catch(() => null)
+    if (!Array.isArray(result?.runs)) {
+      return c.json({ error: 'The Dashboard returned invalid run history.' }, 502, {
+        'Cache-Control': 'no-store',
+      })
+    }
+    const runs = result.runs.slice(0, 20).flatMap((run) => {
+      if (
+        typeof run?.id !== 'string' ||
+        !Number.isFinite(run.started_at) ||
+        (run.source !== 'cron' && run.source !== 'cron_output') ||
+        (run.profile != null && run.profile !== profile)
+      )
+        return []
+      return [
+        {
+          id: run.id,
+          source: run.source,
+          started_at: run.started_at,
+          ended_at: Number.isFinite(run.ended_at) ? run.ended_at : null,
+          scheduler_owned:
+            typeof run.scheduler_owned === 'boolean' ? run.scheduler_owned : undefined,
+          is_active: run.is_active === true,
+          title: typeof run.title === 'string' ? run.title : null,
+          preview:
+            run.source === 'cron_output' && typeof run.preview === 'string' ? run.preview : null,
+        },
+      ]
+    })
+    return c.json({ runs }, 200, { 'Cache-Control': 'private, no-store' })
+  })
   const writeCronJob = (c, id) => {
     if (id !== undefined && !/^[a-f0-9]{12}$/.test(id)) return c.notFound()
     const fields = requestJson(c)

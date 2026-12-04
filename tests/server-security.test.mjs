@@ -191,3 +191,63 @@ test('forwards only supported task settings to the configured Dashboard profile'
   )
   assert.ok(requests.every(({ token }) => token === 'fixture-dashboard-token'))
 })
+
+test('only shows run history for jobs owned by the connected Dashboard profile', async (t) => {
+  const id = '123abc456def'
+  const run = { id: 'cron_output:123abc456def:latest', source: 'cron_output', started_at: 2 }
+  const requests = []
+  let ownerProfile = 'work'
+  const dashboard = createServer((incoming, outgoing) => {
+    requests.push(incoming.url)
+    assert.equal(incoming.headers['x-hermes-session-token'], 'fixture-dashboard-token')
+    const { pathname } = new URL(incoming.url, 'http://localhost')
+    const response = pathname.endsWith('/runs')
+      ? {
+          runs: [
+            { ...run, preview: 'Saved output', system_prompt: 'Internal data' },
+            { ...run, id: 'other-run', source: 'cron', profile: 'personal' },
+          ],
+        }
+      : { id, profile: ownerProfile }
+    outgoing.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(response))
+  })
+  dashboard.listen(0, '127.0.0.1')
+  t.after(() => dashboard.close())
+  await once(dashboard, 'listening')
+
+  const app = makeApp({
+    url: new URL('http://127.0.0.1:8642/'),
+    key: 'fixture-gateway-key',
+    profileKeys: new Map([['work', 'fixture-work-key']]),
+    dashboard: {
+      url: new URL(`http://127.0.0.1:${dashboard.address().port}`),
+      token: 'fixture-dashboard-token',
+      profile: 'work',
+    },
+  })
+  const call = (job, profile = 'work', method = 'GET') =>
+    app.request(
+      `http://localhost/hermes/dashboard/api/cron/jobs/${job}/runs?profile=personal&limit=1000`,
+      { method, headers: { 'X-Hermes-Profile': profile } },
+      connection('127.0.0.1'),
+    )
+
+  assert.equal((await call(id, 'default')).status, 503)
+  assert.equal((await call('not-a-job-id')).status, 404)
+  assert.equal((await call(id, 'work', 'POST')).status, 404)
+  assert.equal(requests.length, 0)
+
+  const history = await call(id)
+  assert.equal(history.status, 200)
+  assert.equal(history.headers.get('Cache-Control'), 'private, no-store')
+  assert.deepEqual(await history.json(), {
+    runs: [{ ...run, ended_at: null, is_active: false, title: null, preview: 'Saved output' }],
+  })
+  assert.deepEqual(requests, [
+    `/api/cron/jobs/${id}/runs?profile=work&limit=20`,
+    `/api/cron/jobs/${id}?profile=work`,
+  ])
+
+  ownerProfile = 'personal'
+  assert.equal((await call(id)).status, 404)
+})

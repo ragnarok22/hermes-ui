@@ -43,6 +43,17 @@ export type JobFields = {
 
 type DeliveryTarget = { id: string; name: string; home_target_set: boolean }
 
+export type HermesJobRun = {
+  id: string
+  source: 'cron' | 'cron_output'
+  started_at: number
+  ended_at?: number | null
+  scheduler_owned?: boolean
+  is_active?: boolean
+  title?: string | null
+  preview?: string | null
+}
+
 export const jobsKey = ['hermes', 'jobs'] as const
 const jobsPath = '/api/jobs'
 const dashboardJobsPath = '/dashboard/api/cron/jobs'
@@ -57,6 +68,20 @@ export function useJobs() {
         ({ jobs }) => jobs,
       ),
     refetchInterval: 20_000,
+  })
+}
+
+export function useJobRuns(id: string) {
+  const profile = useProfile()?.id
+  return useQuery({
+    queryKey: [...jobsKey, id, 'runs'],
+    queryFn: ({ signal }) =>
+      request<{ runs: HermesJobRun[] }>(`${dashboardJobsPath}/${encodeURIComponent(id)}/runs`, {
+        signal,
+        profile,
+      }).then(({ runs }) => runs),
+    retry: false,
+    refetchInterval: ({ state }) => (state.error ? false : 20_000),
   })
 }
 

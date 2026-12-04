@@ -9,46 +9,23 @@ import { PageContent } from '@/components/page-content'
 import { RenameDeleteActions, type RenameDeleteAction } from '@/components/rename-delete-actions'
 import { RequestState } from '@/components/request-state'
 import { TaskEditor } from '@/components/task-editor'
+import { TaskRunHistory } from '@/components/task-run-history'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { useRuns } from '@/hooks/use-hermes-runs'
 import { jobPlaceholder } from '@/lib/chat-copy'
+import { taskFailureStatuses, taskRunLabel, taskTimestamp } from '@/lib/task-run-status'
 import { openingChat, rememberOpeningChat } from '@/lib/tracked-runs'
 import { cn } from '@/lib/utils'
 
-const lastRunLabels: Partial<Record<string, string>> = {
-  ok: 'Succeeded',
-  error: 'Execution failed',
-  blocked_config: 'Configuration blocked',
-  delivery_failed: 'Delivery failed',
-  delivery_queued: 'Delivery queued',
-  cancelled: 'Canceled',
-}
-const failureStatuses = new Set(['error', 'blocked_config', 'delivery_failed'])
 const repeatedFailure = 3
-const dateFormat = { dateStyle: 'medium', timeStyle: 'short' } as const
-const localFormatter = new Intl.DateTimeFormat('en-GB', dateFormat)
-
-function timestamp(value?: string | null, zone?: string | null) {
-  if (!value) return
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return
-  if (zone) {
-    try {
-      return new Intl.DateTimeFormat('en-GB', { ...dateFormat, timeZone: zone }).format(date)
-    } catch {
-      // Older or hand-edited tasks can carry a timezone the browser doesn't recognize.
-    }
-  }
-  return localFormatter.format(date)
-}
 
 function TaskError({ job }: { job: HermesJob }) {
   const deliveryError = job.last_status === 'delivery_failed'
   const current = deliveryError ? job.last_delivery_error || job.last_error : job.last_error
   const detail = current || job.last_failure?.detail
   if (!detail) return null
-  const at = timestamp(current ? job.last_run_at : job.last_failure?.at, job.timezone)
+  const at = taskTimestamp(current ? job.last_run_at : job.last_failure?.at, job.timezone)
   return (
     <details className="mt-3 rounded-lg border bg-background px-3 py-2 text-xs text-muted-foreground">
       <summary className="cursor-pointer font-medium">
@@ -115,11 +92,11 @@ function TaskSummary({ job }: { job: HermesJob }) {
 }
 
 function TaskRunStatus({ job, running }: { job: HermesJob; running: boolean }) {
-  const next = timestamp(job.next_run_at, job.timezone)
-  const last = timestamp(job.last_run_at, job.timezone)
+  const next = taskTimestamp(job.next_run_at, job.timezone)
+  const last = taskTimestamp(job.last_run_at, job.timezone)
   const status = job.last_status ?? ''
-  const result = lastRunLabels[status]
-  const failed = failureStatuses.has(status)
+  const result = taskRunLabel(status)
+  const failed = taskFailureStatuses.has(status)
   const streak = job.failure_streak ?? 0
   const statusDot = failed ? 'bg-destructive' : status === 'ok' ? 'bg-success' : 'bg-input'
 
@@ -186,7 +163,8 @@ function ScheduledTaskRow({
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
         <TaskSummary job={job} />
         <TaskRunStatus job={job} running={running} />
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <TaskRunHistory job={job} />
           <Button
             variant="outline"
             size="lg"
