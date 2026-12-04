@@ -4,6 +4,7 @@ import type { ApprovalChoice } from '@/api/runs'
 import type { RunControl } from '@/hooks/use-hermes-runs'
 import type { Message } from '@/lib/chat-types'
 import { appUpdates } from '@/lib/app-updates'
+import { cn } from '@/lib/utils'
 import { CopyControl } from '@/components/copy-control'
 import { Button } from '@/components/ui/button'
 import { SentAttachments } from './attachment-preview'
@@ -127,14 +128,27 @@ export function RunControlCard({
   )
 }
 
-export const ChatMessage = memo(function ChatMessage({ message }: { message: Message }) {
+export const ChatMessage = memo(function ChatMessage({
+  message,
+  searchMatch,
+}: {
+  message: Message
+  searchMatch?: boolean
+}) {
+  const anchor = searchMatch ? { 'data-search-match': '', tabIndex: -1 } : undefined
+  const highlight = searchMatch && 'ring-2 ring-info/60 ring-offset-4 ring-offset-background'
   if (message.role === 'user') {
     return (
-      <article aria-label="Your message" className="flex min-w-0 flex-col items-end">
+      <article {...anchor} aria-label="Your message" className="flex min-w-0 flex-col items-end">
         <div className="flex max-w-[88%] flex-col items-end gap-2.5 sm:max-w-[76%]">
           <SentAttachments attachments={message.attachments} />
           {message.text && (
-            <p className="max-w-full whitespace-pre-wrap rounded-[20px] bg-muted px-4 py-2.5 leading-normal [overflow-wrap:anywhere]">
+            <p
+              className={cn(
+                'max-w-full whitespace-pre-wrap rounded-[20px] bg-muted px-4 py-2.5 leading-normal [overflow-wrap:anywhere]',
+                highlight,
+              )}
+            >
               {message.text}
             </p>
           )}
@@ -144,7 +158,11 @@ export const ChatMessage = memo(function ChatMessage({ message }: { message: Mes
   }
 
   return (
-    <article aria-label="Response from Hermes" className="flex min-w-0 flex-col gap-3.5">
+    <article
+      {...anchor}
+      aria-label="Response from Hermes"
+      className={cn('flex min-w-0 flex-col gap-3.5 rounded-lg', highlight)}
+    >
       {message.activity && <ToolActivity {...message.activity} />}
       {message.text && (
         <>

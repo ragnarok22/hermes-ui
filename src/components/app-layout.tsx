@@ -27,6 +27,7 @@ import {
 } from '@/api/sessions'
 import { uiVersion, useUpdates } from '@/api/updates'
 import hermesLogo from '@/assets/hermes-logo.webp'
+import { ChatSearchResults } from '@/components/chat-search-results'
 import { ConnectProfilesForm } from '@/components/connect-profiles-form'
 import { ProfileSwitcher } from '@/components/profile-switcher'
 import { RequestState } from '@/components/request-state'
@@ -40,6 +41,7 @@ import { useRunState } from '@/hooks/use-hermes-runs'
 import { isUpdateAvailable } from '@/lib/update-status'
 import { cn } from '@/lib/utils'
 import { usePreferences } from '@/stores/preferences'
+import { chatSearchMaxLength } from '../../shared/chat-search.ts'
 
 const desktop = '(min-width: 768px)'
 const systemTheme = '(prefers-color-scheme: dark)'
@@ -461,99 +463,85 @@ function SidebarContent({
   )
 }
 
-function ChatSearch({ onSelect }: { onSelect: () => void }) {
-  const path = useProfilePath()
+function ChatSearch({ onSelect }: { onSelect: (jump?: boolean) => void }) {
   const [query, setQuery] = useState('')
+  const term = query.trim()
+  const label = 'Search messages or chat titles'
+
+  return (
+    <>
+      <DialogTitle>Search chats</DialogTitle>
+      <DialogDescription>Find words or phrases in your chat history.</DialogDescription>
+      <label className="flex h-10 items-center gap-2 rounded-xl border px-3 focus-within:ring-1 focus-within:ring-ring">
+        <Search aria-hidden="true" size={17} className="shrink-0 text-muted-foreground" />
+        <span className="sr-only">{label}</span>
+        <input
+          type="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          maxLength={chatSearchMaxLength}
+          placeholder={label}
+          className="w-full bg-transparent outline-none focus-visible:outline-none"
+        />
+      </label>
+      {term ? (
+        <ChatSearchResults query={term} onSelect={onSelect} />
+      ) : (
+        <BrowseChats onSelect={onSelect} />
+      )}
+    </>
+  )
+}
+
+function BrowseChats({ onSelect }: { onSelect: () => void }) {
+  const path = useProfilePath()
   const [resultLimit, setResultLimit] = useState(searchResultsPerPage)
   const { head, older, hasMore } = useSessionHistory()
-  const needle = query.trim().toLocaleLowerCase()
-  const label = 'Search by title or preview'
-  const index = useMemo(
-    () =>
-      collectSessions(head.data ? [head.data, ...(older.data?.pages ?? [])] : []).rows.map(
-        (session) => {
-          const title = sessionTitle(session)
-          return {
-            id: session.id,
-            title,
-            searchTitle: title.toLocaleLowerCase(),
-            searchPreview: session.preview?.toLocaleLowerCase() ?? '',
-          }
-        },
-      ),
+  const sessions = useMemo(
+    () => collectSessions(head.data ? [head.data, ...(older.data?.pages ?? [])] : []).rows,
     [head.data, older.data],
-  )
-  const results = useMemo(
-    () =>
-      needle
-        ? index.filter(
-            ({ searchTitle, searchPreview }) =>
-              searchTitle.includes(needle) || searchPreview.includes(needle),
-          )
-        : index,
-    [index, needle],
   )
   const { error, fetchNextPage, isFetching } = older
   const loading = head.isLoading || isFetching
   const requestError = head.error ?? error
   const loadOlder = () => void fetchNextPage({ cancelRefetch: false })
-  const empty = hasMore ? 'No matches in the chats loaded so far.' : 'No chats found.'
 
   return (
-    <>
-      <DialogTitle>Search chats</DialogTitle>
-      <DialogDescription>
-        Search loaded chats by title or preview. Load older chats for more results.
-      </DialogDescription>
-      <label className="flex h-10 items-center gap-2 rounded-xl border px-3">
-        <Search size={17} className="text-muted-foreground" />
-        <span className="sr-only">{label}</span>
-        <input
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value)
-            setResultLimit(searchResultsPerPage)
-          }}
-          placeholder={label}
-          className="w-full bg-transparent outline-none focus-visible:outline-none"
-        />
-      </label>
-      <ul className="max-h-[45dvh] overflow-y-auto">
-        {results.slice(0, resultLimit).map(({ id, title }) => (
-          <li key={id}>
-            <Link
-              to={path('/c/' + encodeURIComponent(id))}
-              onClick={onSelect}
-              className={navClasses}
-            >
-              <span className="truncate">{title}</span>
-            </Link>
-          </li>
-        ))}
-        <li className="empty:hidden">
-          <RequestState
-            loading={loading}
-            error={requestError}
-            retry={head.error ? () => void head.refetch() : loadOlder}
-            empty={results.length === 0 ? empty : undefined}
-          />
-          {results.length > resultLimit && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setResultLimit((limit) => limit + searchResultsPerPage)}
-            >
-              Show more results
-            </Button>
-          )}
-          {hasMore && !loading && !requestError && (
-            <Button variant="ghost" size="sm" onClick={loadOlder}>
-              Load older chats
-            </Button>
-          )}
+    <ul className="max-h-[45dvh] overflow-y-auto">
+      {sessions.slice(0, resultLimit).map((session) => (
+        <li key={session.id}>
+          <Link
+            to={path('/c/' + encodeURIComponent(session.id))}
+            onClick={() => onSelect()}
+            className={navClasses}
+          >
+            <span className="truncate">{sessionTitle(session)}</span>
+          </Link>
         </li>
-      </ul>
-    </>
+      ))}
+      <li className="empty:hidden">
+        <RequestState
+          loading={loading}
+          error={requestError}
+          retry={head.error ? () => void head.refetch() : loadOlder}
+          empty={sessions.length === 0 && !hasMore ? 'No chats found.' : undefined}
+        />
+        {sessions.length > resultLimit && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setResultLimit((limit) => limit + searchResultsPerPage)}
+          >
+            Show more results
+          </Button>
+        )}
+        {hasMore && !loading && !requestError && (
+          <Button variant="ghost" size="sm" onClick={loadOlder}>
+            Load older chats
+          </Button>
+        )}
+      </li>
+    </ul>
   )
 }
 
@@ -585,6 +573,7 @@ export function AppLayout() {
   const location = useLocation()
   const mobileTrigger = useRef<HTMLButtonElement>(null)
   const searchTrigger = useRef<HTMLButtonElement>(null)
+  const jumpingToMessage = useRef(false)
   const addProfileTrigger = useRef<HTMLButtonElement>(null)
   const drawerOpen = drawerRoute === location.key
 
@@ -636,10 +625,18 @@ export function AppLayout() {
           className="sm:max-w-lg"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            searchTrigger.current?.focus()
+            if (!jumpingToMessage.current) searchTrigger.current?.focus()
+            jumpingToMessage.current = false
           }}
         >
-          {searchOpen && <ChatSearch onSelect={() => setSearchOpen(false)} />}
+          {searchOpen && (
+            <ChatSearch
+              onSelect={(jump = false) => {
+                jumpingToMessage.current = jump
+                setSearchOpen(false)
+              }}
+            />
+          )}
         </DialogContent>
       </Dialog>
       <Dialog open={addProfileOpen} onOpenChange={setAddProfileOpen}>

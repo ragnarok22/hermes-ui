@@ -1,9 +1,18 @@
 import { Share } from 'lucide-react'
-import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react'
 import { useHref, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useModels } from '@/api/models'
 import { useProfile, useProfilePath } from '@/api/profile-context'
-import { useMessages, useSession } from '@/api/sessions'
+import { useMessageContext, useMessages, useSession } from '@/api/sessions'
 import { TopBar } from '@/components/app-layout'
 import { Composer } from '@/components/chat/composer'
 import { ChatMessage, RunControlCard } from '@/components/chat/message'
@@ -200,14 +209,17 @@ function ShareChatDetails({ id, messages }: { id: string; messages: Message[] })
 const MessageHistory = memo(function MessageHistory({
   messages,
   messageWithActivity,
+  targetId,
 }: {
   messages: Message[]
   messageWithActivity?: AssistantMessage
+  targetId?: string
 }) {
   return messages.map((message) => (
     <ChatMessage
       key={message.id}
       message={messageWithActivity?.id === message.id ? messageWithActivity : message}
+      searchMatch={message.id === targetId}
     />
   ))
 })
@@ -277,6 +289,79 @@ function useTurnMessages(messages: Message[], turn: LiveTurn | undefined) {
 
 type ThreadSession = { id: string; title: string; model?: string; messages: Message[] }
 
+const ThreadHistory = memo(function ThreadHistory({
+  session,
+  messageWithActivity,
+  scroll,
+  onSearchMatch,
+}: {
+  session: ThreadSession
+  messageWithActivity?: AssistantMessage
+  scroll: RefObject<HTMLDivElement | null>
+  onSearchMatch: () => void
+}) {
+  const { hash, key: locationKey } = useLocation()
+  const anchor = new URLSearchParams(hash.slice(1))
+  const targetId = anchor.get('message') || undefined
+  const offset = Number(anchor.get('offset'))
+  const inHistory = Boolean(targetId && session.messages.some(({ id }) => id === targetId))
+  const context = useMessageContext(
+    session.id,
+    targetId && !inHistory
+      ? { id: targetId, offset: Number.isSafeInteger(offset) && offset >= 0 ? offset : 0 }
+      : undefined,
+  )
+  const hasTarget = inHistory || Boolean(context.data?.length)
+  const earlierMessages = useMemo(() => {
+    if (!context.data?.length) return []
+    const recent = new Set(session.messages.map(({ id }) => id))
+    return context.data.filter(({ id }) => !recent.has(id))
+  }, [context.data, session.messages])
+
+  useEffect(() => {
+    if (!targetId || !hasTarget) return
+    const node = scroll.current?.querySelector<HTMLElement>('[data-search-match]')
+    if (!node) return
+    onSearchMatch()
+    const frame = requestAnimationFrame(() => {
+      node.scrollIntoView({ block: 'center', behavior: 'instant' })
+      node.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [targetId, hasTarget, inHistory, locationKey, scroll, onSearchMatch])
+
+  return (
+    <>
+      {targetId && !inHistory && (
+        <RequestState
+          loading={context.isLoading}
+          error={context.error}
+          retry={() => void context.refetch()}
+          empty={
+            context.data?.length === 0
+              ? 'This message is no longer in the chat history.'
+              : undefined
+          }
+        />
+      )}
+      {earlierMessages.length > 0 && (
+        <section aria-label="Earlier messages" className="flex flex-col gap-7">
+          <p className="text-xs font-medium text-muted-foreground">Earlier messages</p>
+          <MessageHistory messages={earlierMessages} targetId={targetId} />
+          <p className="border-t pt-3 text-xs font-medium text-muted-foreground">
+            Current transcript
+          </p>
+        </section>
+      )}
+      <MessageHistory
+        messages={session.messages}
+        messageWithActivity={messageWithActivity}
+        targetId={targetId}
+      />
+    </>
+  )
+})
+
 function ChatThread({
   session,
   estimatedCost,
@@ -287,6 +372,9 @@ function ChatThread({
   const [draft, setDraft] = useState('')
   const scroll = useRef<HTMLDivElement>(null)
   const shouldFollow = useRef(true)
+  const pauseAutoScroll = useCallback(() => {
+    shouldFollow.current = false
+  }, [])
   const runs = useRuns()
   const model = useSelectedModel(session.id)
   const turn = useRunState((turns) => turns[session.id])
@@ -333,7 +421,12 @@ function ChatThread({
       >
         <div className="mx-auto flex max-w-[760px] flex-col gap-7">
           <h1 className="sr-only">{session.title}</h1>
-          <MessageHistory messages={session.messages} messageWithActivity={messageWithActivity} />
+          <ThreadHistory
+            session={session}
+            messageWithActivity={messageWithActivity}
+            scroll={scroll}
+            onSearchMatch={pauseAutoScroll}
+          />
           {pendingUser && <ChatMessage key={pendingUser.id} message={pendingUser} />}
           {pendingAssistant && <ChatMessage key={pendingAssistant.id} message={pendingAssistant} />}
           {turn?.controls.map((control) => (

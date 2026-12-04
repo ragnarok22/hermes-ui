@@ -1,41 +1,11 @@
+import { contentText, messageToolCalls, type WireMessage } from '../../shared/chat-transcript.ts'
 import { isRecord } from '../api/client.ts'
 import { readAttachmentHistory } from './chat-attachments.ts'
 import type { ChatActivity, CitationSource, Message, ToolCall } from './chat-types.ts'
 import { readCitationSource } from './citations.ts'
 import { storedToolStatus, toolKind } from './tool-activity.ts'
 
-export type WireMessage = {
-  id: number | string
-  role: string
-  content: unknown
-  tool_calls?: unknown
-  tool_call_id?: string | number | null
-  tool_name?: string | null
-  reasoning?: string | null
-  reasoning_content?: string | null
-  display_kind?: string
-}
-
-function contentText(content: unknown): string {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  return content
-    .flatMap((part: unknown) =>
-      isRecord(part) && part.type === 'text' && typeof part.text === 'string' ? [part.text] : [],
-    )
-    .join('\n')
-}
-
-function toolCalls(value: unknown): unknown[] {
-  if (typeof value === 'string') {
-    try {
-      value = JSON.parse(value)
-    } catch {
-      return []
-    }
-  }
-  return Array.isArray(value) ? value : []
-}
+export type { WireMessage } from '../../shared/chat-transcript.ts'
 
 const previewLimit = 16_000
 
@@ -127,20 +97,15 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
       activityId ??= `activity:${id}`
       thoughts.push(reasoning)
     }
-    const calls = toolCalls(row.tool_calls)
-    let hasCalls = false
-    for (const [position, call] of calls.entries()) {
-      if (!isRecord(call) || !isRecord(call.function) || typeof call.function.name !== 'string')
-        continue
+    const calls = messageToolCalls(row.tool_calls)
+    for (const { position, call, name, args } of calls) {
       activityId ??= `activity:${id}`
-      hasCalls = true
       const aliases = [
         wireCallId(call.call_id),
         wireCallId(call.id),
         wireCallId(call.response_item_id),
       ].filter((value) => value !== undefined)
       const callId = aliases[0]
-      const { name, arguments: args } = call.function
       const input = typeof args === 'string' ? args : (JSON.stringify(args) ?? '')
       const toolId = callId && !toolIds.has(callId) ? callId : `call:${id}:${position}`
       if (aliases.length) pendingAliases.set(tools.length, aliases)
@@ -154,7 +119,7 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
         status: 'unconfirmed',
       })
     }
-    if (text && hasCalls) updates.push(text)
+    if (text && calls.length) updates.push(text)
     else if (text) {
       const sources = Array.isArray(row.content)
         ? row.content.flatMap((part: unknown) => {

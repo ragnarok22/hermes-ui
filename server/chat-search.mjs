@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readAttachmentHistory } from '../shared/chat-attachment-history.ts'
 import { chatSearchMaxLength } from '../shared/chat-search.ts'
 import {
@@ -76,12 +77,15 @@ function isOffset(value) {
 export async function searchChats(c) {
   const payload = requestJson(c)
   const query = typeof payload?.query === 'string' ? payload.query.trim().replace(space, ' ') : ''
-  let { sessionOffset, messageOffset } = payload?.cursor ?? { sessionOffset: 0, messageOffset: 0 }
+  const { sessionOffset = 0, sessionIndex = 0, previousWindow } = payload?.cursor ?? {}
+  let { messageOffset = 0 } = payload?.cursor ?? {}
   if (
     !query ||
     query.length > chatSearchMaxLength ||
     !isOffset(sessionOffset) ||
-    !isOffset(messageOffset)
+    !isOffset(sessionIndex) ||
+    !isOffset(messageOffset) ||
+    (previousWindow !== undefined && !/^[a-f0-9]{64}$/.test(previousWindow))
   )
     return c.json({ error: 'Invalid chat search.' }, 400, noStore)
 
@@ -98,13 +102,21 @@ export async function searchChats(c) {
       new URLSearchParams({ limit: String(batchSize), offset: String(sessionOffset) }),
       signal,
     )
-    // A gateway may append pinned chats beyond the requested window.
-    const sessions = page.data.slice(0, batchSize)
-    if (page.offset !== undefined && page.offset !== sessionOffset)
+    const window = page.data.slice(0, batchSize)
+    const windowKey = createHash('sha256')
+      .update(JSON.stringify(window.map(({ id }) => id)))
+      .digest('hex')
+    // Search backfilled pins on the first page. Later pages can repeat those
+    // pins even after the ordinary history has been exhausted.
+    if (
+      (page.offset !== undefined && page.offset !== sessionOffset) ||
+      previousWindow === windowKey
+    )
       return c.json({ results: [] }, 200, noStore)
 
+    const sessions = sessionOffset === 0 ? page.data : window
     const results = []
-    let index = 0
+    let index = sessionIndex
     let reads = 0
     let prefetched
 
@@ -151,7 +163,6 @@ export async function searchChats(c) {
       const nextOffset = nextTranscriptOffset(transcript, messageOffset)
       if (nextOffset === undefined) {
         index++
-        sessionOffset++
         messageOffset = 0
       } else {
         messageOffset = nextOffset
@@ -160,15 +171,16 @@ export async function searchChats(c) {
     }
 
     await scanNext()
-    const more =
-      index < sessions.length ||
-      sessions.length === batchSize ||
-      (sessions.length > 0 && page.has_more)
-    return c.json(
-      { results, next: more ? { sessionOffset, messageOffset } : undefined },
-      200,
-      noStore,
-    )
+    let next
+    if (index < sessions.length)
+      next = { sessionOffset, sessionIndex: index, messageOffset, previousWindow }
+    else if (window.length === batchSize || (window.length > 0 && page.has_more))
+      next = {
+        sessionOffset: sessionOffset + batchSize,
+        messageOffset: 0,
+        previousWindow: windowKey,
+      }
+    return c.json({ results, next }, 200, noStore)
   } catch (error) {
     if (requestSignal.aborted) return c.body(null, 499)
     if (deadline.aborted) return c.json({ error: 'Chat search timed out.' }, 504, noStore)

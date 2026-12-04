@@ -5,6 +5,11 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
+import {
+  nextTranscriptOffset,
+  transcriptPagePath,
+  type TranscriptPage,
+} from '../../shared/chat-transcript.ts'
 import { ApiError, json, request } from './client.ts'
 import { useProfile } from './profile-context.ts'
 import { readChatHistory, type WireMessage } from '../lib/chat-history.ts'
@@ -303,6 +308,42 @@ function messagesQuery(id: string, profile?: string) {
 export function useMessages(id: string) {
   const profile = useProfile()?.id
   return useQuery({ ...messagesQuery(id, profile), enabled: Boolean(id) })
+}
+
+export function useMessageContext(id: string, target?: { id: string; offset: number }) {
+  const profile = useProfile()?.id
+  return useQuery({
+    queryKey: ['hermes', 'message-context', id, target?.id, target?.offset],
+    enabled: Boolean(target),
+    staleTime: Infinity,
+    queryFn: async ({ signal }) => {
+      if (!target) return []
+      const read = (offset: number) =>
+        request<TranscriptPage>(transcriptPagePath(id, offset), {
+          profile,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+        })
+      const aroundTarget = (page: TranscriptPage) => {
+        const messages = readChatHistory(page.data)
+        const index = messages.findIndex((message) => message.id === target.id)
+        if (index !== -1) return messages.slice(Math.max(0, index - 8), index + 9)
+      }
+      const hinted = target.offset ? await read(target.offset) : undefined
+      if (hinted) {
+        const match = aroundTarget(hinted)
+        if (match) return match
+      }
+      // If the result has moved, start at the beginning of the display transcript.
+      let offset: number | undefined = 0
+      while (offset !== undefined) {
+        const page = offset === target.offset && hinted ? hinted : await read(offset)
+        const match = aroundTarget(page)
+        if (match) return match
+        offset = nextTranscriptOffset(page, offset)
+      }
+      return []
+    },
+  })
 }
 
 export async function createSession(id?: string, signal?: AbortSignal, profile?: string) {

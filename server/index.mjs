@@ -8,6 +8,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { compress } from 'hono/compress'
 import { isConversationPath, renderPageMetadata } from '../shared/page-metadata.ts'
+import { searchChats } from './chat-search.mjs'
 import { configure, loopback } from './config.mjs'
 import { requestBodyLimit, requestJson } from './http-body.mjs'
 import { defaultProfile, profileConnection, splitGatewayUrl, validProfile } from './profiles.mjs'
@@ -253,6 +254,7 @@ export function createApp(
     return next()
   })
   dashboardRoutes(app, config, relay)
+  app.post('/hermes/search/chats', requestBodyLimit(4096, proxyBodyError), searchChats)
   // Allow the UI's 5 MiB of images after base64 encoding, plus text and JSON.
   app.all('/hermes/*', requestBodyLimit(10 * 1024 * 1024, proxyBodyError), (c) => {
     const request = c.req.raw
