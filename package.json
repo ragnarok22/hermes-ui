@@ -23,7 +23,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "node server/index.mjs --dev",
+    "dev": "node --watch server/index.mjs --dev",
     "build": "tsc -b && vite build",
     "test": "node --test",
     "format": "oxfmt --write",

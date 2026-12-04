@@ -325,7 +325,8 @@ async function start() {
   let frontend
   if (process.argv.includes('--dev')) {
     const { createServer } = await import('vite')
-    frontend = await createServer()
+    // Node's watcher would restart whenever Vite deletes its bundled config.
+    frontend = await createServer({ configLoader: 'native' })
     await frontend.listen()
     frontend.printUrls()
     frontendUrl = frontend.resolvedUrls?.local[0]
