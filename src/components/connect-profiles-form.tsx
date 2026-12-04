@@ -26,6 +26,7 @@ function ProfileFields({
   suggestions,
   error,
   verified,
+  inDialog,
   onChange,
   onRemove,
 }: {
@@ -35,6 +36,7 @@ function ProfileFields({
   suggestions: string[]
   error?: SetupErrorCode
   verified: boolean
+  inDialog: boolean
   onChange: (change: Partial<ProfileRow>) => void
   onRemove?: () => void
 }) {
@@ -44,41 +46,47 @@ function ProfileFields({
     error && ['invalid_profile', 'duplicate_profile', 'profile_unavailable'].includes(error)
   const keyError = error === 'invalid_key' || error === 'key_rejected'
   const description = error ? `${id}-error` : undefined
+  const labelClass = inDialog ? 'text-sm font-medium' : 'sr-only'
+  const fieldClass = cn(inputClass, inDialog && 'rounded-lg text-base sm:text-sm')
 
   return (
-    <div className="grid gap-2.5 rounded-2xl border bg-sidebar px-3.5 py-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-sm font-medium">
-          {row.primary ? (name === 'default' ? 'Default profile' : name) : 'Hermes profile'}
-        </span>
-        <div className="flex items-center gap-2">
-          {verified && (
-            <span className="flex items-center gap-1 text-xs text-success">
-              <Check size={14} aria-hidden="true" /> Verified
-            </span>
-          )}
-          {onRemove && (
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              onClick={onRemove}
-              aria-label={`Remove ${name || 'profile'}`}
-            >
-              <X />
-            </Button>
-          )}
+    <div
+      className={inDialog ? 'grid gap-4' : 'grid gap-2.5 rounded-2xl border bg-sidebar px-3.5 py-3'}
+    >
+      {!inDialog && (
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate text-sm font-medium">
+            {row.primary ? (name === 'default' ? 'Default profile' : name) : 'Hermes profile'}
+          </span>
+          <div className="flex items-center gap-2">
+            {verified && (
+              <span className="flex items-center gap-1 text-xs text-success">
+                <Check size={14} aria-hidden="true" /> Verified
+              </span>
+            )}
+            {onRemove && (
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                onClick={onRemove}
+                aria-label={`Remove ${name || 'profile'}`}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       {!row.primary && (
-        <>
-          <label className="sr-only" htmlFor={`${id}-name`}>
-            Hermes profile name
+        <div className="grid gap-1.5">
+          <label className={labelClass} htmlFor={`${id}-name`}>
+            Profile name
           </label>
           <input
             id={`${id}-name`}
-            className={inputClass}
-            placeholder="Profile name, e.g. work"
+            className={fieldClass}
+            placeholder="e.g. work"
             list={`${id}-suggestions`}
             autoCapitalize="none"
             autoComplete="off"
@@ -93,38 +101,40 @@ function ProfileFields({
               <option key={profile} value={profile} />
             ))}
           </datalist>
-        </>
+        </div>
       )}
       {configuredKey ? (
         <p className="text-sm text-muted-foreground">API key already configured</p>
       ) : (
-        <div className="relative">
-          <label className="sr-only" htmlFor={`${id}-key`}>
-            API key {name && `for ${name}`}
+        <div className="grid gap-1.5">
+          <label className={labelClass} htmlFor={`${id}-key`}>
+            API key{name && <span className="sr-only"> for {name}</span>}
           </label>
-          <input
-            id={`${id}-key`}
-            className={cn(inputClass, 'pr-11')}
-            type={visible ? 'text' : 'password'}
-            autoCapitalize="none"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="Paste API key"
-            aria-invalid={keyError}
-            aria-describedby={error && !nameError ? description : undefined}
-            value={row.key}
-            onChange={(event) => onChange({ key: event.target.value })}
-          />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`${visible ? 'Hide' : 'Show'} API key${name ? ` for ${name}` : ''}`}
-            onClick={() => setVisible(!visible)}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-          >
-            {visible ? <EyeOff /> : <Eye />}
-          </Button>
+          <div className="relative">
+            <input
+              id={`${id}-key`}
+              className={cn(fieldClass, 'pr-11')}
+              type={visible ? 'text' : 'password'}
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Paste API key"
+              aria-invalid={keyError}
+              aria-describedby={error && !nameError ? description : undefined}
+              value={row.key}
+              onChange={(event) => onChange({ key: event.target.value })}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`${visible ? 'Hide' : 'Show'} API key${name ? ` for ${name}` : ''}`}
+              onClick={() => setVisible(!visible)}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+            >
+              {visible ? <EyeOff /> : <Eye />}
+            </Button>
+          </div>
         </div>
       )}
       {error && (
@@ -141,11 +151,13 @@ export function ConnectProfilesForm({
   token,
   onConnected,
   onAlreadyConfigured,
+  onCancel,
 }: {
   setup?: Extract<SetupStatus, { configured: false }>
   token?: string | null
   onConnected: (status: ConnectedProfiles, id: string) => void
   onAlreadyConfigured?: () => void
+  onCancel?: () => void
 }) {
   const [rows, setRows] = useState<ProfileRow[]>(() => [{ ...newRow(0), primary: Boolean(setup) }])
   const [address, setAddress] = useState(defaultGatewayAddress)
@@ -156,6 +168,7 @@ export function ConnectProfilesForm({
   const nextSlot = useRef(1)
   const inFlight = useRef<AbortController>(null)
   const addressId = useId()
+  const inDialog = Boolean(onCancel)
   const suggestions = useProfileSuggestions(token)
   const addressValue = address.trim().replace(/\/+$/, '')
   const url =
@@ -287,6 +300,7 @@ export function ConnectProfilesForm({
             suggestions={detected}
             error={results.get(row.slot)}
             verified={results.has(row.slot) && !results.get(row.slot)}
+            inDialog={inDialog}
             onChange={(change) => {
               clearResults()
               setRows(
@@ -345,9 +359,21 @@ export function ConnectProfilesForm({
           {error}
         </p>
       )}
-      <Button type="submit" disabled={checking || token === null} className="h-11 rounded-full">
-        {checking ? 'Checking connection…' : 'Connect'}
-      </Button>
+      <div className={inDialog ? 'flex flex-wrap justify-end gap-2 border-t pt-4' : 'grid'}>
+        {onCancel && (
+          <Button type="button" variant="outline" size="lg" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        <Button
+          type="submit"
+          disabled={checking || token === null}
+          size={inDialog ? 'lg' : undefined}
+          className={inDialog ? 'min-w-24' : 'h-11 rounded-full'}
+        >
+          {checking ? 'Checking connection…' : 'Connect'}
+        </Button>
+      </div>
       {!checking && verified.length > 0 && (
         <Button
           type="button"

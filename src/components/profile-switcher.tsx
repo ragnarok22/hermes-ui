@@ -58,14 +58,18 @@ export function ProfileSwitcher({
           onValueChange={(id) => void navigate(profileHome(id))}
         >
           {profile.profiles.map((id) => (
-            <DropdownMenuRadioItem key={id} value={id} className="min-h-10 px-2 md:min-h-8">
+            <DropdownMenuRadioItem
+              key={id}
+              value={id}
+              className="min-h-10 cursor-pointer px-2 md:min-h-8"
+            >
               <span className="truncate">{profileLabel(id)}</span>
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
         <div className="my-1 border-t border-border" role="separator" />
         <DropdownMenuItem
-          className="min-h-10 px-2 md:min-h-8"
+          className="min-h-10 cursor-pointer px-2 md:min-h-8"
           onSelect={() => onAdd(trigger.current)}
         >
           <Plus aria-hidden="true" /> Connect another profile

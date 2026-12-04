@@ -644,17 +644,20 @@ export function AppLayout() {
       </Dialog>
       <Dialog open={addProfileOpen} onOpenChange={setAddProfileOpen}>
         <DialogContent
+          showCloseButton={false}
+          className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto overscroll-contain p-5 sm:max-w-[400px] sm:p-6"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
             addProfileTrigger.current?.focus()
           }}
         >
-          <DialogTitle>Connect another profile</DialogTitle>
-          <DialogDescription>
-            Use a profile and its API key from this Hermes gateway.
-          </DialogDescription>
+          <header className="grid gap-1.5">
+            <DialogTitle className="text-lg leading-tight">Connect profile</DialogTitle>
+            <DialogDescription>Choose a profile on your current Hermes gateway.</DialogDescription>
+          </header>
           {addProfileOpen && (
             <ConnectProfilesForm
+              onCancel={() => setAddProfileOpen(false)}
               onConnected={(connected, id) => {
                 profile?.onConnected(connected)
                 setAddProfileOpen(false)
