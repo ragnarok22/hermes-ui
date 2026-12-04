@@ -106,6 +106,17 @@ Maintainers push a new `v`-prefixed, Docker-compatible tag from a commit contain
 
 The tagged commit must pass the same Node.js 24 checks and Docker smoke test as pull requests before any image is published. The workflow then checks anonymous access to the image before publishing the GitHub Release with generated notes and `compose.yaml` attached. To add a Markdown description above the generated notes, use an annotated tag: `git tag -a v1.2.3 --cleanup=verbatim -F release-notes.md`. GitHub creates the package as private on its first push: make the package public in its settings, then rerun the failed workflow.
 
+## CasaOS and Unraid
+
+Both templates use the stable Docker image and host networking. Hermes UI listens on `127.0.0.1:8080` and needs an existing [Hermes Agent gateway with its API enabled](#enable-the-hermes-api). If Hermes Agent runs directly on the NAS, the UI can reach its gateway on `http://127.0.0.1:8642`. For an agent in a separate container or on another machine, use a private gateway URL reachable from the NAS.
+
+- **CasaOS** — Open **App Store → Custom Install → Import**, paste the [CasaOS Compose template](deploy/casaos/docker-compose.yml), and install. To change `PORT` or `PUBLIC_ORIGIN`, edit the app's environment variables in CasaOS.
+- **Unraid** — Copy the [Unraid XML template](deploy/unraid/hermes-ui.xml) to `/boot/config/plugins/dockerMan/templates-user/my-hermes-ui.xml` on your Unraid server. Open **Docker → Add Container**, select **Hermes-UI** under **User Templates**, and apply. Use the template's **Listen port** and **Browser origin** settings to change `PORT` and `PUBLIC_ORIGIN`.
+
+For browser access from another device, set up an SSH tunnel, [Tailscale Serve, or an authenticated reverse proxy](#install-on-a-phone). For an SSH tunnel, run `ssh -N -L 127.0.0.1:8080:127.0.0.1:8080 user@nas` from your computer, substituting your NAS login and address. For an HTTPS proxy, set `PUBLIC_ORIGIN` to the exact HTTPS URL that you will open in the browser and apply the container settings. If you change the listen port, update the tunnel or proxy target to match.
+
+Open the private setup link from the container logs and enter the gateway URL and its `API_SERVER_KEY`. Use the resulting browser URL to [verify the connection](#verify-and-use-the-ui). The `hermes-ui-config` Docker volume retains setup when the container is replaced.
+
 ## Node.js
 
 Install Git and [Node.js 24](https://nodejs.org/en/download) with npm, then get the source:
