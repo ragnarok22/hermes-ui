@@ -244,12 +244,10 @@ function gatewayConnection(address: string) {
 
 function ProfileFormActions({
   checking,
-  disabled,
   onCancel,
   onContinue,
 }: {
   checking: boolean
-  disabled: boolean
   onCancel?: () => void
   onContinue?: () => void
 }) {
@@ -263,7 +261,7 @@ function ProfileFormActions({
         )}
         <Button
           type="submit"
-          disabled={disabled}
+          disabled={checking}
           size={onCancel ? 'lg' : undefined}
           className={onCancel ? 'min-w-24' : 'h-11 rounded-full'}
         >
@@ -477,7 +475,6 @@ export function ConnectProfilesForm({
       )}
       <ProfileFormActions
         checking={checking}
-        disabled={checking}
         onCancel={onCancel}
         onContinue={!checking && verified.length > 0 ? () => void submit(true) : undefined}
       />

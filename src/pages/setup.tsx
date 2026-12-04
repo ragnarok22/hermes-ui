@@ -40,7 +40,9 @@ export function SetupPage({ redirect = false }: { redirect?: boolean }) {
           <img src={hermesLogo} alt="" width={44} height={44} className="rounded-xl" />
           <h1 className="text-[26px] font-semibold tracking-tight">Connect to Hermes</h1>
           <p className="text-[15px] text-muted-foreground">
-            Connect one profile to get started. You can add more anytime.
+            {token && status.data?.needsKey
+              ? 'Enter the API_SERVER_KEY from your Hermes Agent profile.'
+              : 'Connect one profile to get started. You can add more anytime.'}
           </p>
         </header>
         {status.data && !token && (
@@ -76,14 +78,24 @@ export function SetupPage({ redirect = false }: { redirect?: boolean }) {
           />
         )}
         <footer className="grid justify-items-center gap-2 text-center text-xs text-muted-foreground">
-          <a
-            href="https://github.com/ragnarok22/hermes-ui/blob/main/INSTALLATION.md#umbrelos"
-            target="_blank"
-            rel="noreferrer"
-            className="underline underline-offset-2 hover:text-foreground"
-          >
-            Setup help for Umbrel and other installs
-          </a>
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-2">
+            <a
+              href="https://github.com/ragnarok22/hermes-ui/blob/main/INSTALLATION.md"
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              Installation guide
+            </a>
+            <a
+              href="https://github.com/ragnarok22/hermes-ui/blob/main/INSTALLATION.md#umbrelos"
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2 hover:text-foreground"
+            >
+              Umbrel setup
+            </a>
+          </div>
           {token && (
             <p className="flex items-center gap-1.5">
               <Lock aria-hidden="true" size={14} />
