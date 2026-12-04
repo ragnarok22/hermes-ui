@@ -28,3 +28,5 @@ Install Hermes UI for my active profile using https://github.com/ragnarok22/herm
 ```
 
 Installing on a NAS? See the [CasaOS and Unraid templates](INSTALLATION.md#casaos-and-unraid).
+
+On **UmbrelOS**, add the Community App Store packaged by Carlos Lugones and install Hermes UI alongside your existing Hermes Agent. [UmbrelOS setup guide](https://github.com/CarlosLugones/hermes-ui-umbrel-app#setup)
