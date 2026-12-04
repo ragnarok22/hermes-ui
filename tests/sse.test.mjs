@@ -32,3 +32,35 @@ test('resumes at the cursor and dispatches frames across split SSE line endings'
     { id: '44', event: 'run.completed', data: 'second' },
   ])
 })
+
+test('retains a fragmented data line across chunks and joins multiline data', async (t) => {
+  const payload = 'x'.repeat(16_000)
+  t.mock.method(globalThis, 'fetch', async () => {
+    const encoder = new TextEncoder()
+    const body = new ReadableStream({
+      start(controller) {
+        for (const chunk of [
+          'id: 12\nevent: tool.completed\nda',
+          'ta: ',
+          payload,
+          payload,
+          '\r',
+          '\ndata: next line\r\n\r',
+          '\ndata: another event\n\n',
+        ]) {
+          controller.enqueue(encoder.encode(chunk))
+        }
+        controller.close()
+      },
+    })
+    return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+  })
+
+  const events = await Array.fromAsync(
+    readSse('/v1/runs/fixture/events', new AbortController().signal),
+  )
+  assert.deepEqual(events, [
+    { id: '12', event: 'tool.completed', data: `${payload}${payload}\nnext line` },
+    { id: undefined, event: 'message', data: 'another event' },
+  ])
+})

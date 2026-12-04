@@ -13,7 +13,13 @@ export const Conversation = lazy(() =>
 )
 
 export function preloadInitialChat(pathname: string) {
-  if (matchRoutes([{ path: '/' }, { path: '/c/:id' }], pathname, import.meta.env.BASE_URL)) {
+  const chatRoutes = [
+    { path: '/' },
+    { path: '/c/:id' },
+    { path: '/p/:profile' },
+    { path: '/p/:profile/c/:id' },
+  ]
+  if (matchRoutes(chatRoutes, pathname, import.meta.env.BASE_URL)) {
     // Start the request alongside the connection check on direct visits to chat.
     void loadChat().catch(() => {
       // The route boundary handles a rejected import when the route is rendered.

@@ -87,6 +87,32 @@ test('reused call IDs, aliases, and hidden rows do not corrupt history', () => {
   assert.equal(new Set(previous.activity.tools.map(({ id }) => id)).size, 2)
 })
 
+test('legacy results retire their call aliases without removing aliases reused by a pending call', () => {
+  const [message] = readChatHistory([
+    {
+      id: 1,
+      role: 'assistant',
+      content: '',
+      tool_calls: [
+        { ...call('first', 'pwd'), response_item_id: 'shared' },
+        { ...call('second', 'ls'), response_item_id: 'shared' },
+      ],
+    },
+    { id: 2, role: 'tool', tool_name: 'terminal', content: '/workspace' },
+    { id: 3, role: 'tool', tool_call_id: 'shared', content: 'README.md' },
+    { id: 4, role: 'tool', tool_call_id: 'first', content: 'Unmatched result' },
+  ])
+
+  assert.deepEqual(
+    message.activity.tools.map(({ id, output }) => [id, output]),
+    [
+      ['tool:first', '/workspace'],
+      ['tool:second', 'README.md'],
+      ['result:4', 'Unmatched result'],
+    ],
+  )
+})
+
 test('merges the saved result into the live trace without duplicating the action or thought', () => {
   const [message] = readChatHistory([
     {

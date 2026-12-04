@@ -23,7 +23,8 @@ export function ProfileSwitcher({
   const navigate = useNavigate()
   const trigger = useRef<HTMLButtonElement>(null)
   if (!profile) return null
-  const label = `Hermes profile: ${profileLabel(profile.id)}`
+  const name = profileLabel(profile.id)
+  const label = `Hermes profile: ${name}`
 
   return (
     <DropdownMenu modal={false}>
@@ -41,9 +42,7 @@ export function ProfileSwitcher({
           <Layers aria-hidden="true" className="size-4 shrink-0" />
           {!collapsed && (
             <>
-              <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                {profileLabel(profile.id)}
-              </span>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
               <ChevronsUpDown
                 aria-hidden="true"
                 className="size-3.5 shrink-0 text-muted-foreground"
@@ -55,7 +54,9 @@ export function ProfileSwitcher({
       <DropdownMenuContent className="min-w-44">
         <DropdownMenuRadioGroup
           value={profile.id}
-          onValueChange={(id) => void navigate(profileHome(id))}
+          onValueChange={(id) => {
+            if (id !== profile.id) void navigate(profileHome(id))
+          }}
         >
           {profile.profiles.map((id) => (
             <DropdownMenuRadioItem
@@ -67,7 +68,7 @@ export function ProfileSwitcher({
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
-        <div className="my-1 border-t border-border" role="separator" />
+        <hr className="my-1 border-t border-border" />
         <DropdownMenuItem
           className="min-h-10 cursor-pointer px-2 md:min-h-8"
           onSelect={() => onAdd(trigger.current)}

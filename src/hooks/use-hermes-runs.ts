@@ -141,15 +141,18 @@ function historyRepresentsTurn(turn: LiveTurn, messages: Message[]) {
   const { user, assistant } = savedTurnMessages(messages, turn)
   if (!user || !assistant) return false
   if (!turn.tools.length && !turn.thoughts?.length) return true
-  if (!assistant.activity) return false
-  const merged = mergeChatActivity(assistant.activity, {
+  const activity = assistant.activity
+  if (!activity) return false
+  const merged = mergeChatActivity(activity, {
     running: false,
     tools: turn.tools,
     thoughts: turn.thoughts,
   })
+  // The merge preserves the saved tools when the live trace adds nothing to them.
   return (
-    JSON.stringify(merged?.tools) === JSON.stringify(assistant.activity.tools) &&
-    (merged?.thoughts?.length ?? 0) === (assistant.activity.thoughts?.length ?? 0)
+    merged?.tools.length === activity.tools.length &&
+    activity.tools.every((tool, index) => tool === merged.tools[index]) &&
+    (merged.thoughts?.length ?? 0) === (activity.thoughts?.length ?? 0)
   )
 }
 

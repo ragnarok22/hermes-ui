@@ -128,7 +128,7 @@ export function setupRoutes(app, config, token) {
 
       let key = config.key
       const profiles = new Map()
-      const seen = new Set(configuredProfiles(config))
+      const seen = new Set()
       const rowsToCheck =
         initial && config.key && !rows.some((row) => row?.id === legacyId)
           ? [...rows, { id: legacyId }]
@@ -137,12 +137,14 @@ export function setupRoutes(app, config, token) {
         rowsToCheck.map(async (row) => {
           const id = row?.id
           if (!validProfile(id)) return ['invalid_profile', 400]
-          if (seen.has(id) || (initial && config.profileKeys?.has(id)))
+          if (seen.has(id) || config.profileKeys?.has(id) || (!initial && key && id === legacyId))
             return ['duplicate_profile', 409]
           seen.add(id)
           const useLegacy = initial && id === legacyId
-          const candidate = (useLegacy && config.key) || row.key
+          const candidate = (useLegacy && key) || row.key
           if (!validateKey(candidate)) return ['invalid_key', 400]
+          if (useLegacy) key ??= candidate
+          else profiles.set(id, candidate)
           return verifyProfile(
             useLegacy ? url : namedProfileUrl(base, id),
             candidate,
@@ -160,10 +162,6 @@ export function setupRoutes(app, config, token) {
           422,
           noStore,
         )
-      }
-      for (const row of rowsToCheck) {
-        if (initial && row.id === legacyId) key ??= row.key
-        else profiles.set(row.id, row.key)
       }
       try {
         saveGateway(config, url, key, profiles)

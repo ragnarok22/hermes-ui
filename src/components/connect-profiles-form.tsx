@@ -1,5 +1,5 @@
 import { Check, Eye, EyeOff, Plus, X } from 'lucide-react'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   connectProfiles,
   defaultGatewayAddress,
@@ -18,6 +18,72 @@ type ProfileRow = { slot: number; id: string; key: string; primary?: boolean }
 const newRow = (slot: number): ProfileRow => ({ slot, id: '', key: '' })
 const inputClass =
   'h-11 w-full min-w-0 rounded-xl border bg-background px-3 text-sm outline-none focus-visible:border-ring aria-invalid:border-destructive'
+const profileNameErrors: SetupErrorCode[] = [
+  'invalid_profile',
+  'duplicate_profile',
+  'profile_unavailable',
+]
+
+function ProfileKeyField({
+  id,
+  name,
+  value,
+  configured,
+  labelClass,
+  fieldClass,
+  error,
+  description,
+  onChange,
+}: {
+  id: string
+  name: string
+  value: string
+  configured: boolean
+  labelClass: string
+  fieldClass: string
+  error?: SetupErrorCode
+  description?: string
+  onChange: (value: string) => void
+}) {
+  const [visible, setVisible] = useState(false)
+  const keyError = error === 'invalid_key' || error === 'key_rejected'
+  const visibilityLabel = visible ? 'Hide API key' : 'Show API key'
+
+  if (configured) return <p className="text-sm text-muted-foreground">API key already configured</p>
+
+  return (
+    <div className="grid gap-1.5">
+      <label className={labelClass} htmlFor={id}>
+        API key{name && <span className="sr-only"> for {name}</span>}
+      </label>
+      <div className="relative">
+        <input
+          id={id}
+          className={cn(fieldClass, 'pr-11')}
+          type={visible ? 'text' : 'password'}
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Paste API key"
+          aria-invalid={keyError}
+          aria-describedby={description}
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={name ? `${visibilityLabel} for ${name}` : visibilityLabel}
+          onClick={() => setVisible(!visible)}
+          className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+        >
+          {visible ? <EyeOff /> : <Eye />}
+        </Button>
+      </div>
+    </div>
+  )
+}
 
 function ProfileFields({
   row,
@@ -41,10 +107,7 @@ function ProfileFields({
   onRemove?: () => void
 }) {
   const id = useId()
-  const [visible, setVisible] = useState(false)
-  const nameError =
-    error && ['invalid_profile', 'duplicate_profile', 'profile_unavailable'].includes(error)
-  const keyError = error === 'invalid_key' || error === 'key_rejected'
+  const nameError = profileNameErrors.some((code) => code === error)
   const description = error ? `${id}-error` : undefined
   const labelClass = inDialog ? 'text-sm font-medium' : 'sr-only'
   const fieldClass = cn(inputClass, inDialog && 'rounded-lg text-base sm:text-sm')
@@ -91,7 +154,7 @@ function ProfileFields({
             autoCapitalize="none"
             autoComplete="off"
             spellCheck={false}
-            aria-invalid={Boolean(nameError)}
+            aria-invalid={nameError}
             aria-describedby={nameError ? description : undefined}
             value={row.id}
             onChange={(event) => onChange({ id: event.target.value })}
@@ -103,46 +166,116 @@ function ProfileFields({
           </datalist>
         </div>
       )}
-      {configuredKey ? (
-        <p className="text-sm text-muted-foreground">API key already configured</p>
-      ) : (
-        <div className="grid gap-1.5">
-          <label className={labelClass} htmlFor={`${id}-key`}>
-            API key{name && <span className="sr-only"> for {name}</span>}
-          </label>
-          <div className="relative">
-            <input
-              id={`${id}-key`}
-              className={cn(fieldClass, 'pr-11')}
-              type={visible ? 'text' : 'password'}
-              autoCapitalize="none"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Paste API key"
-              aria-invalid={keyError}
-              aria-describedby={error && !nameError ? description : undefined}
-              value={row.key}
-              onChange={(event) => onChange({ key: event.target.value })}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`${visible ? 'Hide' : 'Show'} API key${name ? ` for ${name}` : ''}`}
-              onClick={() => setVisible(!visible)}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-            >
-              {visible ? <EyeOff /> : <Eye />}
-            </Button>
-          </div>
-        </div>
-      )}
+      <ProfileKeyField
+        id={`${id}-key`}
+        name={name}
+        value={row.key}
+        configured={configuredKey}
+        labelClass={labelClass}
+        fieldClass={fieldClass}
+        error={error}
+        description={nameError ? undefined : description}
+        onChange={(key) => onChange({ key })}
+      />
       {error && (
         <p id={description} role="alert" className="text-sm text-destructive">
           {profileError(error)}
         </p>
       )}
     </div>
+  )
+}
+
+function GatewayAddressField({
+  address,
+  editing,
+  onEdit,
+  onChange,
+}: {
+  address: string
+  editing: boolean
+  onEdit: () => void
+  onChange: (address: string) => void
+}) {
+  const id = useId()
+
+  if (!editing) {
+    return (
+      <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+        <span>
+          Gateway <code className="text-xs">{address || defaultGatewayAddress}</code>
+        </span>
+        <Button type="button" variant="ghost" size="sm" onClick={onEdit}>
+          Change
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <label htmlFor={id} className="font-medium">
+        Gateway address
+      </label>
+      <input
+        id={id}
+        autoComplete="url"
+        spellCheck={false}
+        value={address}
+        placeholder={defaultGatewayAddress}
+        className={cn(inputClass, 'font-mono')}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  )
+}
+
+function gatewayConnection(address: string) {
+  const value = address.trim().replace(/\/+$/, '')
+  const url = value && (value.includes('://') ? value : `http://${value}`)
+  let profile: string | undefined
+  try {
+    profile = new URL(url).pathname.match(/\/p\/([a-z0-9][a-z0-9_-]{0,63})\/*$/)?.[1]
+  } catch {
+    // The server validates the address on submit.
+  }
+  return { url, profile: profile ?? 'default' }
+}
+
+function ProfileFormActions({
+  checking,
+  disabled,
+  onCancel,
+  onContinue,
+}: {
+  checking: boolean
+  disabled: boolean
+  onCancel?: () => void
+  onContinue?: () => void
+}) {
+  return (
+    <>
+      <div className={onCancel ? 'flex flex-wrap justify-end gap-2 border-t pt-4' : 'grid'}>
+        {onCancel && (
+          <Button type="button" variant="outline" size="lg" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+        <Button
+          type="submit"
+          disabled={disabled}
+          size={onCancel ? 'lg' : undefined}
+          className={onCancel ? 'min-w-24' : 'h-11 rounded-full'}
+        >
+          {checking ? 'Checking connection…' : 'Connect'}
+        </Button>
+      </div>
+      {onContinue && (
+        <Button type="button" variant="outline" className="rounded-full" onClick={onContinue}>
+          Continue with verified profiles
+        </Button>
+      )}
+    </>
   )
 }
 
@@ -167,24 +300,27 @@ export function ConnectProfilesForm({
   const [checking, setChecking] = useState(false)
   const nextSlot = useRef(1)
   const inFlight = useRef<AbortController>(null)
-  const addressId = useId()
   const inDialog = Boolean(onCancel)
+  const disabled = checking || token === null
+  const canAddRow = rows.length < 16
   const suggestions = useProfileSuggestions(token)
-  const addressValue = address.trim().replace(/\/+$/, '')
-  const url =
-    addressValue && (addressValue.includes('://') ? addressValue : `http://${addressValue}`)
-  const primaryId =
-    setup?.legacyProfile ?? url.match(/\/p\/([a-z0-9][a-z0-9_-]{0,63})$/)?.[1] ?? 'default'
+  const { url, profile } = gatewayConnection(address)
+  const primaryId = setup?.legacyProfile ?? profile
   const configuredKey = setup?.needsKey === false
-  const selected = rows.flatMap((row) =>
-    row.primary && !row.key.trim() && !configuredKey && rows.length > 1
-      ? []
-      : [{ slot: row.slot, id: row.primary ? primaryId : row.id.trim(), key: row.key.trim() }],
+  const fields = rows.map((row) => {
+    const error = results.get(row.slot)
+    return {
+      row,
+      id: row.primary ? primaryId : row.id.trim(),
+      error,
+      verified: results.has(row.slot) && !error,
+    }
+  })
+  const selected = fields.filter(
+    ({ row }) => !row.primary || row.key.trim() || configuredKey || rows.length === 1,
   )
-  const verified = selected.filter(({ slot }) => results.has(slot) && !results.get(slot))
-  const detected = (suggestions.data ?? []).filter(
-    (id) => !rows.some((row) => (row.primary ? primaryId : row.id.trim()) === id),
-  )
+  const verified = selected.filter((field) => field.verified)
+  const detected = (suggestions.data ?? []).filter((id) => !fields.some((field) => field.id === id))
 
   useEffect(() => () => inFlight.current?.abort(), [])
 
@@ -201,8 +337,7 @@ export function ConnectProfilesForm({
     else setRows([{ ...newRow(rows[0].slot), id }])
   }
 
-  async function submit(event: FormEvent, onlyVerified = false) {
-    event.preventDefault()
+  async function submit(onlyVerified = false) {
     if (token === null || inFlight.current) return
     const submitting = onlyVerified ? verified : selected
     const controller = new AbortController()
@@ -214,7 +349,7 @@ export function ConnectProfilesForm({
         token,
         {
           url: setup?.needsUrl ? url : undefined,
-          profiles: submitting.map(({ id, key }) => ({ id, key })),
+          profiles: submitting.map(({ id, row }) => ({ id, key: row.key.trim() })),
         },
         controller.signal,
       )
@@ -224,7 +359,7 @@ export function ConnectProfilesForm({
       if (cause instanceof SetupError && cause.code === 'already_configured') {
         onAlreadyConfigured?.()
       } else if (cause instanceof SetupError && cause.code === 'profiles_failed') {
-        setResults(new Map(submitting.map(({ slot }, index) => [slot, cause.rows[index]])))
+        setResults(new Map(submitting.map(({ row }, index) => [row.slot, cause.rows[index]])))
         if (cause.rows.slice(submitting.length).some(Boolean)) setError(cause.message)
         if (
           setup?.needsUrl &&
@@ -251,55 +386,36 @@ export function ConnectProfilesForm({
   }
 
   return (
-    <form onSubmit={(event) => void submit(event)} className="grid gap-4" aria-busy={checking}>
-      <fieldset disabled={checking || token === null} className="grid min-w-0 gap-3">
+    <form
+      onSubmit={(event) => {
+        event.preventDefault()
+        void submit()
+      }}
+      className="grid gap-4"
+      aria-busy={checking}
+    >
+      <fieldset disabled={disabled} className="grid min-w-0 gap-3">
         <legend className="sr-only">Profiles to connect</legend>
         {setup?.needsUrl && (
-          <div className="flex flex-col gap-2 text-sm">
-            {showAddress ? (
-              <>
-                <label htmlFor={addressId} className="font-medium">
-                  Gateway address
-                </label>
-                <input
-                  id={addressId}
-                  autoComplete="url"
-                  spellCheck={false}
-                  value={address}
-                  placeholder={defaultGatewayAddress}
-                  className={cn(inputClass, 'font-mono')}
-                  onChange={(event) => {
-                    setAddress(event.target.value)
-                    clearResults()
-                  }}
-                />
-              </>
-            ) : (
-              <div className="flex items-center justify-between gap-2 text-muted-foreground">
-                <span>
-                  Gateway <code className="text-xs">{address || defaultGatewayAddress}</code>
-                </span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setShowAddress(true)}
-                >
-                  Change
-                </Button>
-              </div>
-            )}
-          </div>
+          <GatewayAddressField
+            address={address}
+            editing={showAddress}
+            onEdit={() => setShowAddress(true)}
+            onChange={(value) => {
+              setAddress(value)
+              clearResults()
+            }}
+          />
         )}
-        {rows.map((row) => (
+        {fields.map(({ row, id, error, verified }) => (
           <ProfileFields
             key={row.slot}
             row={row}
-            name={row.primary ? primaryId : row.id.trim()}
+            name={id}
             configuredKey={Boolean(row.primary && configuredKey)}
             suggestions={detected}
-            error={results.get(row.slot)}
-            verified={results.has(row.slot) && !results.get(row.slot)}
+            error={error}
+            verified={verified}
             inDialog={inDialog}
             onChange={(change) => {
               clearResults()
@@ -317,7 +433,7 @@ export function ConnectProfilesForm({
             }
           />
         ))}
-        {detected.length > 0 && rows.length < 16 && (
+        {canAddRow && detected.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <span className="mr-1">Found in Hermes</span>
             {detected.slice(0, 5).map((id) => (
@@ -335,7 +451,7 @@ export function ConnectProfilesForm({
             ))}
           </div>
         )}
-        {setup && rows.length < 16 && (
+        {setup && canAddRow && (
           <Button
             type="button"
             variant="ghost"
@@ -359,31 +475,12 @@ export function ConnectProfilesForm({
           {error}
         </p>
       )}
-      <div className={inDialog ? 'flex flex-wrap justify-end gap-2 border-t pt-4' : 'grid'}>
-        {onCancel && (
-          <Button type="button" variant="outline" size="lg" onClick={onCancel}>
-            Cancel
-          </Button>
-        )}
-        <Button
-          type="submit"
-          disabled={checking || token === null}
-          size={inDialog ? 'lg' : undefined}
-          className={inDialog ? 'min-w-24' : 'h-11 rounded-full'}
-        >
-          {checking ? 'Checking connection…' : 'Connect'}
-        </Button>
-      </div>
-      {!checking && verified.length > 0 && (
-        <Button
-          type="button"
-          variant="outline"
-          className="rounded-full"
-          onClick={(event) => void submit(event, true)}
-        >
-          Continue with verified profiles
-        </Button>
-      )}
+      <ProfileFormActions
+        checking={checking}
+        disabled={disabled}
+        onCancel={onCancel}
+        onContinue={!checking && verified.length > 0 ? () => void submit(true) : undefined}
+      />
     </form>
   )
 }

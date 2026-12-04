@@ -40,9 +40,15 @@ export async function* readSse(
       // Handle CR, LF and CRLF even when the delimiter crosses a chunk boundary.
       const normalized: string = skipLineFeed && value.startsWith('\n') ? value.slice(1) : value
       if (value.length) skipLineFeed = value.endsWith('\r')
-      pending += normalized.replace(/\r\n?/g, '\n')
-      const lines = pending.split('\n')
-      pending = lines.pop() ?? ''
+      const lines = normalized.replace(/\r\n?/g, '\n').split('\n')
+      const tail = lines.pop() ?? ''
+      // Only scan the incoming chunk; a fragmented line may already be large.
+      if (!lines.length) {
+        pending += tail
+        continue
+      }
+      lines[0] = pending + lines[0]
+      pending = tail
       for (const line of lines) {
         if (!line) {
           if (data.length > 0) yield { id, event, data: data.join('\n') }

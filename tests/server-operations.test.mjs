@@ -213,6 +213,51 @@ test('connects and persists multiple profiles without mixing keys, streams, or D
   assert.deepEqual(JSON.parse(reloaded), await status())
 })
 
+test('verifies an existing legacy key and preserves named keys when setup adds the gateway URL', async (t) => {
+  const verified = []
+  const base = await upstream(t, (request, response) => {
+    verified.push([request.url, request.headers.authorization])
+    response.setHeader('Content-Type', 'application/json')
+    response.end('{"object":"hermes.api_server.capabilities","auth":{"required":true}}')
+  })
+  const envFile = join(await temporaryDirectory(t), '.env')
+  const call = await runApp(
+    t,
+    { envFile, key: 'work-secret', profileKeys: new Map([['personal', 'personal-secret']]) },
+    undefined,
+    Buffer.from('fixture-setup'),
+  )
+  const setup = (profiles) =>
+    call('/ui-api/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Hermes-Setup-Token': 'fixture-setup' },
+      body: JSON.stringify({ url: `${base}/gateway/p/work/`, profiles }),
+    })
+
+  const duplicate = await setup([{ id: 'personal', key: 'replacement' }])
+  assert.equal(duplicate.status, 422)
+  assert.deepEqual(await duplicate.json(), {
+    code: 'profiles_failed',
+    errors: ['duplicate_profile', null],
+  })
+  await assert.rejects(stat(envFile), { code: 'ENOENT' })
+
+  const connected = await setup([{ id: 'team', key: 'team-secret' }])
+  assert.equal(connected.status, 200)
+  assert.deepEqual(await connected.json(), {
+    configured: true,
+    profiles: ['work', 'personal', 'team'],
+    legacyProfile: 'work',
+  })
+  assert.deepEqual(verified.slice(0, 1), [
+    ['/gateway/p/work/v1/capabilities', 'Bearer work-secret'],
+  ])
+  assert.deepEqual(verified.slice(1).sort(), [
+    ['/gateway/p/team/v1/capabilities', 'Bearer team-secret'],
+    ['/gateway/p/work/v1/capabilities', 'Bearer work-secret'],
+  ])
+})
+
 test('distinguishes upstream header and body timeouts from connection errors', async (t) => {
   const warnings = t.mock.method(console, 'warn', () => {})
   const base = await upstream(t, (request, response) => {

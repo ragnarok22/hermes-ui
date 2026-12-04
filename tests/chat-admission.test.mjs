@@ -245,28 +245,41 @@ test('completed turns release their live buffers only when the matching turn is 
   storage(t)
   setupGateway(t, accepted, [
     { event: 'reasoning.available', text: 'Live-only note' },
+    { event: 'tool.started', tool_call_id: 'a', tool: 'terminal', preview: 'pwd' },
+    { event: 'tool.completed', tool_call_id: 'a', preview: '/workspace' },
     { event: 'run.completed', output: 'Saved reply' },
   ])
   const query = new QueryClient()
   const runs = controller(query)
   const user = { id: '1', role: 'user', text: 'Question', attachments: [] }
   const assistant = { id: '2', role: 'assistant', text: 'Saved reply' }
-  for (const id of ['fully-saved', 'missing-overlay', 'old-reply']) {
+  const tool = {
+    id: 'tool:a',
+    kind: 'terminal',
+    label: 'terminal',
+    status: 'completed',
+    input: 'pwd',
+    output: '/workspace',
+  }
+  for (const id of ['fully-saved', 'missing-result', 'missing-overlay', 'old-reply']) {
     const baseline = id === 'old-reply' ? [user, assistant] : []
     query.setQueryData(sessionKeys.messages(id), baseline)
     assert.equal(await runs.send(id, prompt('Question')), true)
+    const activity = {
+      running: false,
+      tools: [id === 'missing-result' ? { ...tool, output: undefined } : tool],
+      thoughts: ['Live-only note'],
+    }
     const history =
-      id === 'fully-saved'
-        ? [
-            user,
-            { ...assistant, activity: { running: false, tools: [], thoughts: ['Live-only note'] } },
-          ]
+      id === 'fully-saved' || id === 'missing-result'
+        ? [user, { ...assistant, activity }]
         : [user, assistant]
     query.setQueryData(sessionKeys.messages(id), history)
     await setImmediate()
     stopOpeningTitle(query, id)
   }
   assert.equal(runs.turnStore.getState()['fully-saved'], undefined)
+  assert.deepEqual(runs.turnStore.getState()['missing-result'].tools, [tool])
   assert.deepEqual(runs.turnStore.getState()['missing-overlay'].thoughts, ['Live-only note'])
   assert.equal(runs.turnStore.getState()['old-reply'].output, 'Saved reply')
 })

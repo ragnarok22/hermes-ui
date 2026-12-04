@@ -55,7 +55,9 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
   let updates: string[] = []
   let activityId: string | undefined
   // Provider call IDs can repeat in later steps, and a turn can have several batches of calls.
+  const toolIds = new Set<string>()
   const pending = new Map<string, number>()
+  const pendingAliases = new Map<number, string[]>()
 
   function flush(id = activityId, text = '', sources?: CitationSource[]) {
     if (id === undefined) return
@@ -72,7 +74,9 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
     thoughts = []
     updates = []
     activityId = undefined
+    toolIds.clear()
     pending.clear()
+    pendingAliases.clear()
   }
 
   for (const row of rows) {
@@ -90,8 +94,11 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
         callId === undefined
           ? tools.findIndex((tool) => tool.status === 'unconfirmed' && tool.label === row.tool_name)
           : (pending.get(callId) ?? -1)
-      if (index !== -1) {
-        for (const [alias, position] of pending) if (position === index) pending.delete(alias)
+      const aliases = pendingAliases.get(index)
+      if (aliases) {
+        // An overlapping call may already have reused one of these aliases.
+        for (const alias of aliases) if (pending.get(alias) === index) pending.delete(alias)
+        pendingAliases.delete(index)
       }
       const previous = tools[index]
       if (!previous && !row.tool_name && !callId) continue
@@ -99,17 +106,17 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
       const output = text || (isRecord(row.content) ? JSON.stringify(row.content) : '')
       const label = previous?.label ?? row.tool_name ?? 'Tool'
       const tool: ToolCall = {
-        id:
-          previous?.id ??
-          (callId && !tools.some((item) => item.id === callId) ? callId : `result:${id}`),
+        id: previous?.id ?? (callId && !toolIds.has(callId) ? callId : `result:${id}`),
         label,
         kind: toolKind(label),
         status: storedToolStatus(output),
         input: previous?.input,
         output: preview(output),
       }
-      if (index === -1) tools.push(tool)
-      else tools[index] = tool
+      if (index === -1) {
+        toolIds.add(tool.id)
+        tools.push(tool)
+      } else tools[index] = tool
       continue
     }
     if (row.role !== 'assistant') continue
@@ -127,13 +134,18 @@ export function readChatHistory(rows: WireMessage[]): Message[] {
         continue
       activityId ??= `activity:${id}`
       hasCalls = true
-      const ids = [wireCallId(call.call_id), wireCallId(call.id), wireCallId(call.response_item_id)]
-      const callId = ids.find((value) => value !== undefined)
+      const aliases = [
+        wireCallId(call.call_id),
+        wireCallId(call.id),
+        wireCallId(call.response_item_id),
+      ].filter((value) => value !== undefined)
+      const callId = aliases[0]
       const { name, arguments: args } = call.function
       const input = typeof args === 'string' ? args : (JSON.stringify(args) ?? '')
-      const toolId =
-        callId && !tools.some((tool) => tool.id === callId) ? callId : `call:${id}:${position}`
-      for (const alias of ids) if (alias !== undefined) pending.set(alias, tools.length)
+      const toolId = callId && !toolIds.has(callId) ? callId : `call:${id}:${position}`
+      if (aliases.length) pendingAliases.set(tools.length, aliases)
+      for (const alias of aliases) pending.set(alias, tools.length)
+      toolIds.add(toolId)
       tools.push({
         id: toolId,
         kind: toolKind(name),
@@ -171,17 +183,17 @@ export function mergeChatActivity(
       )
     if (!match) return tool
     remaining.delete(match)
-    return {
-      ...tool,
-      input: tool.input ?? match.input,
-      output: tool.output ?? match.output,
-      status:
-        tool.status === 'unconfirmed' ||
-        match.status === 'denied' ||
-        (tool.status === 'completed' && match.status === 'failed')
-          ? match.status
-          : tool.status,
-    }
+    const input = tool.input ?? match.input
+    const output = tool.output ?? match.output
+    const status =
+      tool.status === 'unconfirmed' ||
+      match.status === 'denied' ||
+      (tool.status === 'completed' && match.status === 'failed')
+        ? match.status
+        : tool.status
+    return input === tool.input && output === tool.output && status === tool.status
+      ? tool
+      : { ...tool, input, output, status }
   })
   const thoughts = stored.thoughts ?? []
   let liveThoughts = live.thoughts ?? []

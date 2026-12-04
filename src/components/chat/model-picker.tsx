@@ -21,15 +21,6 @@ import { isMeteredProvider } from '@/lib/model-billing'
 import { useSelectedModel, useSelectModel } from '@/stores/model-selection'
 import { ProviderLogo } from './provider-logo'
 
-type ModelOption = {
-  id: string
-  name: string
-  price?: string
-  selection: ModelSelection
-}
-
-type ModelGroup = { id: string; label: string; options: ModelOption[] }
-
 function priceLabel(pricing: ModelPricing | undefined) {
   if (!pricing) return
   if (pricing.free === true) return 'Free'
@@ -45,47 +36,113 @@ function priceLabel(pricing: ModelPricing | undefined) {
   if (rates.length) return rates.join(' · ') + ' per 1M tokens'
 }
 
-function modelGroups(catalog?: ModelInventory): ModelGroup[] {
-  return (catalog?.providers ?? [])
-    .filter(({ models }) => models?.length)
-    .map((provider) => {
-      const pricing = isMeteredProvider(provider) ? provider.pricing : undefined
-      return {
-        id: provider.slug,
-        label: provider.name,
-        options: provider.models.map((model) => {
-          const selection = { model, provider: provider.slug }
-          return {
-            id: modelKey(selection),
-            name: model,
-            price: priceLabel(pricing?.[model]),
-            selection,
-          }
-        }),
-      }
-    })
-}
+function findCurrentModel(savedName: string, selected?: ModelSelection, catalog?: ModelInventory) {
+  if (!catalog) return
+  const preferred = selected ?? { model: savedName || catalog.model, provider: catalog.provider }
+  const match = catalog.providers.find(
+    ({ slug, models }) => slug === preferred.provider && models?.includes(preferred.model),
+  )
+  if (match) return { model: preferred.model, provider: match }
+  if (selected || !savedName) return
 
-function findCurrentOption(
-  options: ModelOption[],
-  savedName: string,
-  selected?: ModelSelection,
-  catalog?: ModelInventory,
-) {
-  const preferred =
-    selected ?? (catalog && { model: savedName || catalog.model, provider: catalog.provider })
-  const preferredId = preferred && modelKey(preferred)
-  const current = options.find(({ id }) => id === preferredId)
-  if (current || selected || !savedName) return current
-
-  const matches = options.filter(({ name }) => name === savedName)
-  if (matches.length === 1) return matches[0]
+  // Older sessions may have a model name but no usable provider.
+  let provider: ModelInventory['providers'][number] | undefined
+  for (const entry of catalog.providers) {
+    for (const model of entry.models ?? []) {
+      if (model !== savedName) continue
+      if (provider) return
+      provider = entry
+    }
+  }
+  if (provider) return { model: savedName, provider }
 }
 
 function filterModels(_value: string, search: string, keywords: string[] = []) {
   const query = search.trim().toLowerCase()
   const searchable = keywords.join(' ').toLowerCase()
   return query.split(/\s+/).every((word) => searchable.includes(word)) ? 1 : 0
+}
+
+function ModelOptions({
+  catalog,
+  loading,
+  failed,
+  currentId,
+  onSelect,
+}: {
+  catalog?: ModelInventory
+  loading: boolean
+  failed: boolean
+  currentId?: string
+  onSelect: (selection: ModelSelection) => void
+}) {
+  const providers = catalog?.providers.filter(({ models }) => models?.length) ?? []
+  const emptyLabel = loading
+    ? 'Loading models…'
+    : failed
+      ? 'Model catalog unavailable'
+      : providers.length
+        ? 'No matching models'
+        : 'No models available'
+
+  return (
+    <Command label="Search models or providers" filter={filterModels}>
+      <CommandInput placeholder="Search models or providers…" />
+      <CommandList label="Models" className="max-h-88 overscroll-contain">
+        <CommandEmpty>{emptyLabel}</CommandEmpty>
+        {providers.map((provider) => {
+          const { slug, name, models } = provider
+          const pricing = isMeteredProvider(provider) ? provider.pricing : undefined
+          return (
+            <CommandGroup
+              key={slug}
+              value={slug}
+              heading={
+                <span className="flex items-center gap-2">
+                  <ProviderLogo provider={slug} />
+                  {name}
+                </span>
+              }
+            >
+              {models.map((model) => {
+                const selection = { model, provider: slug }
+                const id = modelKey(selection)
+                const price = priceLabel(pricing?.[model])
+                return (
+                  <CommandItem
+                    key={id}
+                    value={id}
+                    keywords={[model, name, slug]}
+                    data-current={id === currentId ? '' : undefined}
+                    className="min-h-11 cursor-pointer justify-between gap-2.5 data-current:font-semibold sm:min-h-8"
+                    onSelect={() => onSelect(selection)}
+                  >
+                    <span className="grid min-w-0 gap-0.5">
+                      <span className="wrap-anywhere">{model}</span>
+                      {price && (
+                        <span className="text-xs font-normal tabular-nums text-muted-foreground">
+                          {price}
+                        </span>
+                      )}
+                    </span>
+                    {id === currentId && (
+                      <>
+                        <Check
+                          aria-hidden="true"
+                          className="size-4 shrink-0 text-muted-foreground"
+                        />
+                        <span className="sr-only">Current model</span>
+                      </>
+                    )}
+                  </CommandItem>
+                )
+              })}
+            </CommandGroup>
+          )
+        })}
+      </CommandList>
+    </Command>
+  )
 }
 
 export const ModelPicker = memo(function ModelPicker({
@@ -99,26 +156,12 @@ export const ModelPicker = memo(function ModelPicker({
   const catalog = useModels()
   const selected = useSelectedModel(sessionId)
   const select = useSelectModel()
-  const groups = modelGroups(catalog.data)
-  const current = findCurrentOption(
-    groups.flatMap((group) => group.options),
-    savedModel,
-    selected,
-    catalog.data,
-  )
-  const currentGroup = current && groups.find(({ options }) => options.includes(current))
+  const current = findCurrentModel(savedModel, selected, catalog.data)
   const name =
-    current?.name || selected?.model || savedModel || catalog.data?.model || 'Default model'
-  const triggerLabel = currentGroup
-    ? `Model: ${name}, provider: ${currentGroup.label}`
+    current?.model || selected?.model || savedModel || catalog.data?.model || 'Default model'
+  const triggerLabel = current
+    ? `Model: ${name}, provider: ${current.provider.name}`
     : `Model: ${name}`
-  const emptyLabel = catalog.isLoading
-    ? 'Loading models…'
-    : catalog.isError
-      ? 'Model catalog unavailable'
-      : groups.length
-        ? 'No matching models'
-        : 'No models available'
 
   return (
     <Popover
@@ -141,7 +184,7 @@ export const ModelPicker = memo(function ModelPicker({
           aria-label={triggerLabel}
           className="h-[38px] max-w-full gap-1.5 rounded-[10px] px-2.5 text-base md:text-[17px]"
         >
-          <ProviderLogo provider={currentGroup?.id ?? selected?.provider} />
+          <ProviderLogo provider={current?.provider.slug ?? selected?.provider} />
           <span className="font-semibold">Hermes</span>
           <span className="min-w-0 truncate font-normal text-muted-foreground">{name}</span>
           <ChevronDown aria-hidden="true" className="text-muted-foreground" />
@@ -154,56 +197,16 @@ export const ModelPicker = memo(function ModelPicker({
         aria-label="Choose a model"
         className="max-h-(--radix-popover-content-available-height) w-[min(23rem,calc(100vw-1.5rem))] overflow-hidden rounded-xl p-0"
       >
-        <Command label="Search models or providers" filter={filterModels}>
-          <CommandInput placeholder="Search models or providers…" />
-          <CommandList label="Models" className="max-h-88 overscroll-contain">
-            <CommandEmpty>{emptyLabel}</CommandEmpty>
-            {groups.map((group) => (
-              <CommandGroup
-                key={group.id}
-                value={group.id}
-                heading={
-                  <span className="flex items-center gap-2">
-                    <ProviderLogo provider={group.id} />
-                    {group.label}
-                  </span>
-                }
-              >
-                {group.options.map((model) => (
-                  <CommandItem
-                    key={model.id}
-                    value={model.id}
-                    keywords={[model.name, group.label, group.id]}
-                    data-current={model.id === current?.id ? '' : undefined}
-                    className="min-h-11 cursor-pointer justify-between gap-2.5 data-current:font-semibold sm:min-h-8"
-                    onSelect={() => {
-                      select(model.selection, sessionId)
-                      setOpen(false)
-                    }}
-                  >
-                    <span className="grid min-w-0 gap-0.5">
-                      <span className="wrap-anywhere">{model.name}</span>
-                      {model.price && (
-                        <span className="text-xs font-normal tabular-nums text-muted-foreground">
-                          {model.price}
-                        </span>
-                      )}
-                    </span>
-                    {model.id === current?.id && (
-                      <>
-                        <Check
-                          aria-hidden="true"
-                          className="size-4 shrink-0 text-muted-foreground"
-                        />
-                        <span className="sr-only">Current model</span>
-                      </>
-                    )}
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            ))}
-          </CommandList>
-        </Command>
+        <ModelOptions
+          catalog={catalog.data}
+          loading={catalog.isLoading}
+          failed={catalog.isError}
+          currentId={current && modelKey({ model: current.model, provider: current.provider.slug })}
+          onSelect={(selection) => {
+            select(selection, sessionId)
+            setOpen(false)
+          }}
+        />
       </PopoverContent>
     </Popover>
   )
