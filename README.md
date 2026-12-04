@@ -26,3 +26,5 @@ Install the published image with Docker Compose. See the [installation guide](IN
 ```text
 Install Hermes UI for my active profile using https://github.com/ragnarok22/hermes-ui/blob/main/INSTALLATION.md.
 ```
+
+Installing on a NAS? See the [CasaOS and Unraid templates](INSTALLATION.md#casaos-and-unraid).

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Container version="2">
+  <Name>Hermes-UI</Name>
+  <Repository>ghcr.io/ragnarok22/hermes-ui:stable</Repository>
+  <Registry>https://ghcr.io</Registry>
+  <Network>host</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/ragnarok22/hermes-ui/issues</Support>
+  <Project>https://github.com/ragnarok22/hermes-ui</Project>
+  <Overview>A web interface for an existing Hermes Agent. Use the installation guide to set up private browser access.</Overview>
+  <Category>Tools:</Category>
+  <Icon>https://raw.githubusercontent.com/ragnarok22/hermes-ui/main/public/icons/hermes-192.png</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/ragnarok22/hermes-ui/main/deploy/unraid/hermes-ui.xml</TemplateURL>
+  <ExtraParams>--mount type=volume,source=hermes-ui-config,target=/config</ExtraParams>
+  <Config Name="Listen address" Target="HOST" Default="127.0.0.1" Mode="" Description="Keep this on loopback for private browser access." Type="Variable" Display="advanced" Required="true" Mask="false">127.0.0.1</Config>
+  <Config Name="Listen port" Target="PORT" Default="8080" Mode="" Description="Loopback port for Hermes UI on the Unraid host." Type="Variable" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="Browser origin" Target="PUBLIC_ORIGIN" Default="" Mode="" Description="Exact HTTPS URL for Tailscale Serve or an authenticated reverse proxy. Leave blank when using an SSH tunnel." Type="Variable" Display="always" Required="false" Mask="false" />
+</Container>

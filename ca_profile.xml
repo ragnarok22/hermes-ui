@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CommunityApplications>
+  <Profile>Hermes UI is a self-hosted web interface for an existing Hermes Agent. The project repository hosts the Unraid template, installation guide, and issue tracker.</Profile>
+  <Icon>https://raw.githubusercontent.com/ragnarok22/hermes-ui/main/public/icons/hermes-192.png</Icon>
+  <WebPage>https://github.com/ragnarok22/hermes-ui</WebPage>
+</CommunityApplications>
