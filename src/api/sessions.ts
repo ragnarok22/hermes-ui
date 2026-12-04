@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query'
 import { ApiError, json, request } from './client.ts'
+import { useProfile } from './profile-context.ts'
 import { readChatHistory, type WireMessage } from '../lib/chat-history.ts'
 
 export type HermesSession = {
@@ -36,8 +37,11 @@ const pageStep = 45
 const sessionPath = (id: string): `/api/sessions/${string}` =>
   ('/api/sessions/' + encodeURIComponent(id)) as `/api/sessions/${string}`
 
-function listSessions(offset: number, signal: AbortSignal) {
-  return request<SessionPage>(`/api/sessions?limit=${pageSize}&offset=${offset}`, { signal })
+function listSessions(offset: number, signal: AbortSignal, profile?: string) {
+  return request<SessionPage>(`/api/sessions?limit=${pageSize}&offset=${offset}`, {
+    signal,
+    profile,
+  })
 }
 
 export function sessionPageHasMore(page: SessionPage) {
@@ -51,17 +55,19 @@ export function sessionPageHasMore(page: SessionPage) {
 }
 
 export function useSessions() {
+  const profile = useProfile()?.id
   return useQuery({
     queryKey: sessionKeys.list,
-    queryFn: ({ signal }) => listSessions(0, signal),
+    queryFn: ({ signal }) => listSessions(0, signal, profile),
     staleTime: 30_000,
   })
 }
 
 export function useOlderSessions() {
+  const profile = useProfile()?.id
   return useInfiniteQuery({
     queryKey: olderSessionsKey,
-    queryFn: ({ pageParam, signal }) => listSessions(pageParam, signal),
+    queryFn: ({ pageParam, signal }) => listSessions(pageParam, signal, profile),
     // Both views share the pages, but only an explicit browse or search should fetch them.
     enabled: false,
     initialPageParam: pageStep,
@@ -77,21 +83,22 @@ export function useOlderSessions() {
   })
 }
 
-function sessionQuery(id: string) {
+function sessionQuery(id: string, profile?: string) {
   return queryOptions({
     queryKey: sessionKeys.detail(id),
-    queryFn: ({ signal }) => getSession(id, signal),
+    queryFn: ({ signal }) => getSession(id, signal, profile),
   })
 }
 
-export function getSession(id: string, signal?: AbortSignal) {
-  return request<{ session: HermesSession }>(sessionPath(id), { signal }).then(
+export function getSession(id: string, signal?: AbortSignal, profile?: string) {
+  return request<{ session: HermesSession }>(sessionPath(id), { signal, profile }).then(
     ({ session }) => session,
   )
 }
 
 export function useSession(id: string) {
-  return useQuery({ ...sessionQuery(id), enabled: Boolean(id) })
+  const profile = useProfile()?.id
+  return useQuery({ ...sessionQuery(id, profile), enabled: Boolean(id) })
 }
 
 function updateSessionList(query: QueryClient, session: HermesSession, insert = false) {
@@ -150,16 +157,22 @@ export async function resetSessionHistory(query: QueryClient, deletedId: string)
   await refreshSessionHead(query)
 }
 
-async function refreshSessionDetail(query: QueryClient, id: string, signal?: AbortSignal) {
+async function refreshSessionDetail(
+  query: QueryClient,
+  id: string,
+  signal?: AbortSignal,
+  profile?: string,
+) {
   const session = await query
     .fetchQuery({
-      ...sessionQuery(id),
+      ...sessionQuery(id, profile),
       staleTime: 0,
       retry: false,
       queryFn: ({ signal: querySignal }) =>
         getSession(
           id,
           AbortSignal.any([querySignal, AbortSignal.timeout(8_000), ...(signal ? [signal] : [])]),
+          profile,
         ),
     })
     .catch(() => undefined)
@@ -167,9 +180,14 @@ async function refreshSessionDetail(query: QueryClient, id: string, signal?: Abo
   return session
 }
 
-async function refreshRunDetail(query: QueryClient, id: string, signal?: AbortSignal) {
+async function refreshRunDetail(
+  query: QueryClient,
+  id: string,
+  signal?: AbortSignal,
+  profile?: string,
+) {
   if (signal?.aborted) return
-  const session = await refreshSessionDetail(query, id, signal)
+  const session = await refreshSessionDetail(query, id, signal, profile)
   if (signal?.aborted) return
   const head = query.getQueryData<SessionPage>(sessionKeys.list)
   if (
@@ -193,7 +211,12 @@ export function stopOpeningTitle(query: QueryClient, id: string) {
   titlePolls.get(query)?.get(id)?.cancel()
 }
 
-export function watchOpeningTitle(query: QueryClient, id: string, parent?: AbortSignal) {
+export function watchOpeningTitle(
+  query: QueryClient,
+  id: string,
+  parent?: AbortSignal,
+  profile?: string,
+) {
   const polls = titlePolls.get(query) ?? new Map<string, TitlePoll>()
   titlePolls.set(query, polls)
   const existing = polls.get(id)
@@ -223,17 +246,17 @@ export function watchOpeningTitle(query: QueryClient, id: string, parent?: Abort
       if (completed !== undefined || signal.aborted) break
       await wait(ms)
       if (completed !== undefined || signal.aborted) break
-      await refreshSessionDetail(query, id, signal)
+      await refreshSessionDetail(query, id, signal, profile)
     }
     if (completed === undefined && !signal.aborted) await wait()
-    await refreshRunDetail(query, id, signal)
+    await refreshRunDetail(query, id, signal, profile)
     if (!completed) return
     // Hermes may replace the initial title after the first reply has ended.
     for (const ms of [2_000, 5_000, 15_000]) {
       if (signal.aborted) return
       await wait(ms)
       if (signal.aborted || !query.getQueryState(sessionKeys.detail(id))) return
-      await refreshSessionDetail(query, id, signal)
+      await refreshSessionDetail(query, id, signal, profile)
     }
   }
 
@@ -252,34 +275,42 @@ export function watchOpeningTitle(query: QueryClient, id: string, parent?: Abort
   return poll
 }
 
-export function refreshSessionAfterRun(query: QueryClient, id: string, openingTurn = false) {
-  if (openingTurn) return watchOpeningTitle(query, id).finish(true)
-  return refreshRunDetail(query, id)
+export function refreshSessionAfterRun(
+  query: QueryClient,
+  id: string,
+  openingTurn = false,
+  profile?: string,
+) {
+  if (openingTurn) return watchOpeningTitle(query, id, undefined, profile).finish(true)
+  return refreshRunDetail(query, id, undefined, profile)
 }
 
-export function readSessionMessages(query: QueryClient, id: string) {
-  return query.fetchQuery({ ...messagesQuery(id), staleTime: 0, retry: false })
+export function readSessionMessages(query: QueryClient, id: string, profile?: string) {
+  return query.fetchQuery({ ...messagesQuery(id, profile), staleTime: 0, retry: false })
 }
 
-function messagesQuery(id: string) {
+function messagesQuery(id: string, profile?: string) {
   return queryOptions({
     queryKey: sessionKeys.messages(id),
     queryFn: ({ signal }) =>
       request<{ data: WireMessage[] }>(`${sessionPath(id)}/messages?inline_images=false`, {
+        profile,
         signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
       }).then(({ data }) => readChatHistory(data)),
   })
 }
 
 export function useMessages(id: string) {
-  return useQuery({ ...messagesQuery(id), enabled: Boolean(id) })
+  const profile = useProfile()?.id
+  return useQuery({ ...messagesQuery(id, profile), enabled: Boolean(id) })
 }
 
-export async function createSession(id?: string, signal?: AbortSignal) {
+export async function createSession(id?: string, signal?: AbortSignal, profile?: string) {
   // An explicit title is treated as user-authored and prevents Hermes from auto-titling.
   try {
     const response = await request<{ session: HermesSession }>('/api/sessions', {
       ...json('POST', { id }),
+      profile,
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : undefined,
     })
     if (!response?.session?.id || (id && response.session.id !== id))
@@ -294,16 +325,23 @@ export async function createSession(id?: string, signal?: AbortSignal) {
     )
       throw error
     const timeout = AbortSignal.timeout(8_000)
-    const session = await getSession(id, signal ? AbortSignal.any([signal, timeout]) : timeout)
+    const session = await getSession(
+      id,
+      signal ? AbortSignal.any([signal, timeout]) : timeout,
+      profile,
+    )
     if (session?.id !== id) throw new Error('Hermes returned an invalid chat receipt.')
     return session
   }
 }
 
-export function renameSession(id: string, title: string) {
-  return request<{ session: HermesSession }>(sessionPath(id), json('PATCH', { title }))
+export function renameSession(id: string, title: string, profile?: string) {
+  return request<{ session: HermesSession }>(sessionPath(id), {
+    ...json('PATCH', { title }),
+    profile,
+  })
 }
 
-export function deleteSession(id: string) {
-  return request<unknown>(sessionPath(id), { method: 'DELETE' })
+export function deleteSession(id: string, profile?: string) {
+  return request<unknown>(sessionPath(id), { method: 'DELETE', profile })
 }

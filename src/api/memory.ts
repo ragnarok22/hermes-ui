@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, request } from './client'
+import { useProfile } from './profile-context'
 
 export type MemoryStore = {
   id: 'user' | 'memory'
@@ -11,9 +12,9 @@ export type MemoryStore = {
 
 export type MemorySnapshot = { profile: string; readAt: string; stores: MemoryStore[] }
 
-export async function fetchMemory(signal?: AbortSignal): Promise<MemorySnapshot> {
+export async function fetchMemory(signal?: AbortSignal, profile?: string): Promise<MemorySnapshot> {
   try {
-    return await request<MemorySnapshot>('/dashboard/memory', { signal })
+    return await request<MemorySnapshot>('/dashboard/memory', { signal, profile })
   } catch (error) {
     if (!(error instanceof ApiError)) throw error
     if (error.status === 401) throw new Error('The Dashboard rejected the memory credentials.')
@@ -25,9 +26,10 @@ export async function fetchMemory(signal?: AbortSignal): Promise<MemorySnapshot>
 }
 
 export function useMemory() {
+  const profile = useProfile()?.id
   return useQuery({
     queryKey: ['hermes', 'dashboard', 'memory'],
-    queryFn: ({ signal }) => fetchMemory(signal),
+    queryFn: ({ signal }) => fetchMemory(signal, profile),
     retry: false,
   })
 }

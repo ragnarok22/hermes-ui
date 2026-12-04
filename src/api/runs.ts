@@ -77,9 +77,11 @@ export async function startRun(
   body: ReturnType<typeof runRequestBody>,
   idempotencyKey: string,
   signal: AbortSignal,
+  profile?: string,
 ) {
   const started = await request<RunStatus>('/v1/runs', {
     ...json('POST', body, { 'Idempotency-Key': idempotencyKey }),
+    profile,
     signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
   })
   if (
@@ -106,9 +108,10 @@ export function runEventsPath(runId: string) {
   return `${runPath(runId)}/events` as const
 }
 
-export function getRun(runId: string, signal?: AbortSignal) {
+export function getRun(runId: string, signal?: AbortSignal, profile?: string) {
   const timeout = AbortSignal.timeout(8_000)
   return request<RunStatus>(runPath(runId), {
+    profile,
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   })
 }
@@ -131,28 +134,42 @@ export function resolveUnknownRun(
   runId: string,
   identity: UnknownRunIdentity,
   signal: AbortSignal,
+  profile?: string,
 ) {
   return request<{ run_id: string; outcome: string }>(`${runPath(runId)}/resolve-unknown`, {
     ...json('POST', {
       admission_id: identity.admission_id,
       execution_generation: identity.execution_generation,
     }),
+    profile,
     signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
   })
 }
 
-export function stopRun(runId: string) {
-  return request<unknown>(`${runPath(runId)}/stop`, { method: 'POST' })
+export function stopRun(runId: string, profile?: string) {
+  return request<unknown>(`${runPath(runId)}/stop`, { method: 'POST', profile })
 }
 
 export function respondToApproval(
   runId: string,
   identity: ControlIdentity,
   choice: ApprovalChoice,
+  profile?: string,
 ) {
-  return request<unknown>(`${runPath(runId)}/approval`, json('POST', { ...identity, choice }))
+  return request<unknown>(`${runPath(runId)}/approval`, {
+    ...json('POST', { ...identity, choice }),
+    profile,
+  })
 }
 
-export function respondToClarification(runId: string, identity: ControlIdentity, answer: string) {
-  return request<unknown>(`${runPath(runId)}/clarify`, json('POST', { ...identity, answer }))
+export function respondToClarification(
+  runId: string,
+  identity: ControlIdentity,
+  answer: string,
+  profile?: string,
+) {
+  return request<unknown>(`${runPath(runId)}/clarify`, {
+    ...json('POST', { ...identity, answer }),
+    profile,
+  })
 }

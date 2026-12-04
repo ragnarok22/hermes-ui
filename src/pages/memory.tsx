@@ -1,6 +1,7 @@
 import { CircleAlert, RefreshCw } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useProfilePath } from '@/api/profile-context'
 import { useMemory, type MemoryStore } from '@/api/memory'
 import { CopyControl } from '@/components/copy-control'
 import { PageContent, SearchField } from '@/components/page-content'
@@ -31,6 +32,7 @@ function readTime(readAt: string, now: number) {
 }
 
 function MemoryBlock({ store, query }: { store: MemoryStore; query: string }) {
+  const path = useProfilePath()
   const { id, file, used, limit, entries } = store
   const { title, description } = stores[id]
   const percent = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : used > 0 ? 100 : 0
@@ -92,7 +94,7 @@ function MemoryBlock({ store, query }: { store: MemoryStore; query: string }) {
                 : 'This memory block is almost full.'}
             </p>
             <Button asChild variant="outline" size="sm" className="rounded-full">
-              <Link to="/" state={{ draft: optimizeDraft }} aria-label={`Optimize ${file}`}>
+              <Link to={path('/')} state={{ draft: optimizeDraft }} aria-label={`Optimize ${file}`}>
                 Optimize
               </Link>
             </Button>
@@ -121,6 +123,7 @@ function MemoryBlock({ store, query }: { store: MemoryStore; query: string }) {
 }
 
 export function MemoryPage() {
+  const path = useProfilePath()
   const memory = useMemory()
   const [query, setQuery] = useState('')
   const [now, setNow] = useState(() => Date.now())
@@ -202,7 +205,7 @@ export function MemoryPage() {
               </p>
             </div>
             <Button asChild className="h-10 rounded-full px-4">
-              <Link to="/">Request a change</Link>
+              <Link to={path('/')}>Request a change</Link>
             </Button>
           </div>
         </>

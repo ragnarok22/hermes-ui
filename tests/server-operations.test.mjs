@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
@@ -102,6 +103,114 @@ test('setup, gateway and Dashboard preserve their upstream base paths', async (t
     '/dashboard/api/skills/hub/search?q=one+two',
     '/dashboard/api/cron/delivery-targets?profile=work',
   ])
+})
+
+test('connects and persists multiple profiles without mixing keys, streams, or Dashboard data', async (t) => {
+  const seen = []
+  const base = await upstream(t, (request, response) => {
+    const path = new URL(request.url, 'http://localhost').pathname
+    const id = path.match(/^\/gateway\/p\/([^/]+)/)?.[1] ?? 'default'
+    seen.push([path, request.headers.authorization])
+    response.setHeader('Content-Type', 'application/json')
+    if (path === '/dashboard/api/profiles') {
+      assert.equal(request.headers['x-hermes-session-token'], 'dashboard-secret')
+      return response.end(
+        JSON.stringify({
+          profiles: [
+            { name: 'work', home: '/private' },
+            { name: 'personal' },
+            { name: '../invalid' },
+          ],
+        }),
+      )
+    }
+    if (path.startsWith('/dashboard/')) return response.end('[]')
+    if (request.headers.authorization !== `Bearer ${id}-secret`) {
+      response.statusCode = 401
+      return response.end()
+    }
+    if (path.endsWith('/v1/capabilities')) {
+      return response.end('{"object":"hermes.api_server.capabilities","auth":{"required":true}}')
+    }
+    if (path.endsWith('/events')) {
+      assert.equal(request.headers['last-event-id'], '9')
+      response.setHeader('Content-Type', 'text/event-stream')
+      return response.end(`id: 10\ndata: ${id}\n\n`)
+    }
+    response.end(JSON.stringify({ id }))
+  })
+  const envFile = join(await temporaryDirectory(t), '.env')
+  const url = new URL(`${base}/gateway`)
+  const dashboard = { url: new URL(`${base}/dashboard`), token: 'dashboard-secret' }
+  const call = await runApp(t, { envFile, dashboard }, undefined, Buffer.from('fixture-setup'))
+  const submit = (path, profiles, headers = {}) =>
+    call(`/ui-api/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify({ url: url.href, profiles }),
+    })
+  const status = async () => (await call('/ui-api/setup/status')).json()
+  const token = { 'X-Hermes-Setup-Token': 'fixture-setup' }
+  const work = { id: 'work', key: 'work-secret' }
+  const personal = { id: 'personal', key: 'personal-secret' }
+  const fallback = { id: 'default', key: 'default-secret' }
+
+  assert.equal((await submit('profiles', [work])).status, 403)
+  assert.equal((await call('/ui-api/profiles/suggestions')).status, 403)
+  const suggested = await call('/ui-api/profiles/suggestions', { headers: token })
+  assert.deepEqual(await suggested.json(), { profiles: ['personal', 'work'] })
+  const failed = await submit('setup', [fallback, { ...work, key: personal.key }], token)
+  assert.equal(failed.status, 422)
+  assert.deepEqual(await failed.json(), { code: 'profiles_failed', errors: [null, 'key_rejected'] })
+  assert.equal((await status()).configured, false)
+  await assert.rejects(stat(envFile), { code: 'ENOENT' })
+
+  assert.equal((await submit('setup', [fallback, work], token)).status, 200)
+  assert.equal(
+    (await submit('profiles', [personal], { Origin: 'https://untrusted.test' })).status,
+    403,
+  )
+  assert.equal((await submit('profiles', [personal])).status, 200)
+  assert.deepEqual(await status(), {
+    configured: true,
+    profiles: ['default', 'work', 'personal'],
+    legacyProfile: 'default',
+  })
+  assert.equal((await submit('profiles', [{ ...work, key: personal.key }])).status, 422)
+  assert.equal((await stat(envFile)).mode & 0o777, 0o600)
+
+  const read = (path, id, headers) =>
+    call(`/hermes${path}`, {
+      headers: { ...(id ? { 'X-Hermes-Profile': id } : {}), ...headers },
+    })
+  for (const id of ['default', 'work', 'personal']) {
+    const response = await read('/api/sessions', id === 'default' ? undefined : id)
+    assert.deepEqual(await response.json(), { id })
+  }
+  const stream = await read('/v1/runs/shared-id/events', 'work', { 'Last-Event-ID': '9' })
+  assert.equal(await stream.text(), 'id: 10\ndata: work\n\n')
+  assert.deepEqual(seen.at(-1), ['/gateway/p/work/v1/runs/shared-id/events', 'Bearer work-secret'])
+  const forwarded = seen.length
+  assert.equal((await read('/v1/capabilities', 'unknown')).status, 404)
+  assert.equal((await read('/p/personal/v1/capabilities', 'work')).status, 404)
+  assert.equal((await read('/dashboard/api/skills', 'personal')).status, 503)
+  assert.equal(seen.length, forwarded)
+  assert.equal((await read('/dashboard/api/skills', 'default')).status, 200)
+
+  const reloaded = execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+    import { configure } from './server/config.mjs'
+    import { setupStatus } from './server/profiles.mjs'
+    console.log(JSON.stringify(setupStatus(configure())))
+  `,
+    ],
+    { env: { HERMES_UI_ENV_FILE: envFile }, encoding: 'utf8' },
+  )
+  assert.deepEqual(JSON.parse(reloaded), await status())
 })
 
 test('distinguishes upstream header and body timeouts from connection errors', async (t) => {

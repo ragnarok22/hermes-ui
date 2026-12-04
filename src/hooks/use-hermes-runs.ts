@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useStore } from 'zustand'
 import { createStore } from 'zustand/vanilla'
 import { ApiError, isRecord } from '@/api/client'
+import { useProfile } from '@/api/profile-context'
 import { jobsKey } from '@/api/jobs'
 import {
   cacheCreatedSession,
@@ -300,6 +301,9 @@ function delay(ms: number, signal: AbortSignal) {
 
 export function useRunController() {
   const query = useQueryClient()
+  const workspace = useProfile()
+  const profile = workspace?.id
+  const storageScope = workspace?.storageScope
   const [turnStore] = useState(() => createStore<Partial<Record<string, LiveTurn>>>(() => ({})))
   const active = useRef(new Map<string, ActiveRun>())
   const opening = useRef(new Set<ConversationSource>())
@@ -356,7 +360,7 @@ export function useRunController() {
   function finish(id: string, run: ActiveRun, status: string, output?: string, error?: string) {
     if (active.current.get(id) !== run) return
     active.current.delete(id)
-    if (run.id) forgetRun(id, run.id)
+    if (run.id) forgetRun(id, run.id, storageScope)
     const now = Date.now()
     const messages = query.getQueryData<Message[]>(sessionKeys.messages(id))
     turnStore.setState((current) => {
@@ -394,7 +398,7 @@ export function useRunController() {
       return next
     }, true)
     if (run.titlePoll) void run.titlePoll.finish(status === 'completed')
-    else void refreshSessionAfterRun(query, id)
+    else void refreshSessionAfterRun(query, id, false, profile)
     void query.invalidateQueries({ queryKey: sessionKeys.messages(id) })
     void query.invalidateQueries({ queryKey: jobsKey })
   }
@@ -461,7 +465,7 @@ export function useRunController() {
       if (pollFirst || attempts > 0) {
         let missing = false
         try {
-          const status = await getRun(runId, signal)
+          const status = await getRun(runId, signal, profile)
           if (signal.aborted || observeStatus(id, run, status)) return
         } catch (error) {
           if (signal.aborted) return
@@ -489,7 +493,7 @@ export function useRunController() {
         if (signal.aborted) return
       }
       try {
-        for await (const frame of readSse(runEventsPath(runId), signal, run.cursor)) {
+        for await (const frame of readSse(runEventsPath(runId), signal, run.cursor, profile)) {
           if (
             frame.id !== undefined &&
             run.cursor !== undefined &&
@@ -558,7 +562,7 @@ export function useRunController() {
     run.stopRequested = true
     update(id, run, (turn) => ({ ...turn, stopping: true, error: undefined }))
     try {
-      await stopRun(run.id)
+      await stopRun(run.id, profile)
     } catch (error) {
       run.stopRequested = false
       update(id, run, (turn) => ({ ...turn, stopping: false, error: errorMessage(error) }))
@@ -566,7 +570,7 @@ export function useRunController() {
   }
 
   async function send(id: string, prompt: RunPrompt, model?: ModelSelection) {
-    return withSendLock(id, () => admit(id, prompt, model))
+    return withSendLock(storageScope ? `${storageScope}:${id}` : id, () => admit(id, prompt, model))
   }
 
   function showUncertain(id: string, pending: PendingAdmission, error?: string) {
@@ -587,7 +591,7 @@ export function useRunController() {
 
   async function admit(id: string, prompt: RunPrompt, model?: ModelSelection) {
     if (active.current.has(id) || restore(id)) return false
-    const tracked = runTracking(id)
+    const tracked = runTracking(id, storageScope)
     const prior = tracked?.kind === 'admission' ? tracked : undefined
     if (prior && !canReplayAdmission(prior)) {
       showUncertain(id, prior)
@@ -626,7 +630,7 @@ export function useRunController() {
     try {
       if (!prior && earlierTurn?.accepted && earlierTurn.finishedAt !== undefined) {
         // A just-finished reply can still be catching up in the history cache.
-        const recent = await readSessionMessages(query, id).catch(() => undefined)
+        const recent = await readSessionMessages(query, id, profile).catch(() => undefined)
         run.before = recent ? (recent.at(-1)?.id ?? null) : undefined
         update(id, run, (turn) => ({ ...turn, before: run.before }))
       }
@@ -644,7 +648,11 @@ export function useRunController() {
           return false
         }
         // Verify that the original conversation still exists before replaying.
-        const session = await getSession(id, AbortSignal.any([signal, AbortSignal.timeout(8_000)]))
+        const session = await getSession(
+          id,
+          AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
+          profile,
+        )
         if (session?.id !== id || !canReplayAdmission(prior)) {
           showUncertain(
             id,
@@ -667,20 +675,20 @@ export function useRunController() {
             ? attachments.map(({ previewId }) => previewId ?? null)
             : undefined,
         }
-        rememberAdmission(id, pending)
+        rememberAdmission(id, pending, storageScope)
       }
-      started = await startRun(body, run.key, signal)
+      started = await startRun(body, run.key, signal, profile)
     } catch (error) {
       if (!signal.aborted) {
         // A rejection of a retry cannot disprove the original admission.
         if (pending && (prior || isAdmissionUncertain(error))) {
           if (error instanceof ApiError && error.code === 'idempotency_key_conflict') {
             pending = { ...pending, replayBlocked: true }
-            rememberAdmission(id, pending)
+            rememberAdmission(id, pending, storageScope)
           }
           showUncertain(id, pending)
         } else {
-          if (pending) forgetRun(id, run.key)
+          if (pending) forgetRun(id, run.key, storageScope)
           update(id, run, (turn) => ({ ...turn, checking: false, error: errorMessage(error) }))
         }
       }
@@ -690,7 +698,7 @@ export function useRunController() {
     }
     if (run.discarded) return false
     run.id = started.run_id
-    trackRun(id, run.id, run)
+    trackRun(id, run.id, run, storageScope)
     prompt.onAccepted?.(attachments)
     if (signal.aborted) return true
     update(id, run, (turn) => ({
@@ -702,7 +710,7 @@ export function useRunController() {
       checking: started.status === 'unknown',
       running: started.status !== 'unknown',
     }))
-    if (run.openingTurn) run.titlePoll = watchOpeningTitle(query, id, scopeSignal())
+    if (run.openingTurn) run.titlePoll = watchOpeningTitle(query, id, scopeSignal(), profile)
     void stream(
       id,
       run,
@@ -714,7 +722,7 @@ export function useRunController() {
 
   function restore(id: string) {
     if (active.current.has(id)) return false
-    const tracked = runTracking(id)
+    const tracked = runTracking(id, storageScope)
     if (!tracked) return false
     if (tracked.kind === 'admission') {
       if (!turnStore.getState()[id]?.admissionUncertain) showUncertain(id, tracked)
@@ -728,7 +736,7 @@ export function useRunController() {
       stopRequested: false,
       controller: new AbortController(),
     }
-    if (run.openingTurn) run.titlePoll = watchOpeningTitle(query, id, scopeSignal())
+    if (run.openingTurn) run.titlePoll = watchOpeningTitle(query, id, scopeSignal(), profile)
     active.current.set(id, run)
     setTurn(id, {
       key: run.key,
@@ -754,7 +762,7 @@ export function useRunController() {
     review.pending = true
     update(id, run, (turn) => ({ ...turn, review: { canResolve: true, pending: true } }))
     try {
-      const receipt = await resolveUnknownRun(run.id, review.identity, signal)
+      const receipt = await resolveUnknownRun(run.id, review.identity, signal, profile)
       if (signal.aborted) return
       if (receipt.run_id !== run.id || receipt.outcome !== 'interrupted')
         throw new Error('Hermes did not confirm the review.')
@@ -763,7 +771,7 @@ export function useRunController() {
       if (signal.aborted) return
       if (error instanceof ApiError && error.status === 409) {
         try {
-          const current = await getRun(run.id, signal)
+          const current = await getRun(run.id, signal, profile)
           if (signal.aborted) return
           if (!observeStatus(id, run, current)) void stream(id, run, run.id)
           if (run.review)
@@ -794,48 +802,51 @@ export function useRunController() {
     source: ConversationSource = 'chat',
   ) {
     if (opening.current.has(source)) throw new Error('A message is already being sent.')
-    const previous = openingChat(source)
+    const previous = openingChat(source, storageScope)
     const entry = previous ?? { id: `api_${createId()}`, created: false }
     const { id } = entry
     opening.current.add(source)
-    rememberOpeningChat(source, entry)
+    rememberOpeningChat(source, entry, storageScope)
     const signal = scopeSignal()
     try {
-      return await withSendLock(id, async () => {
+      return await withSendLock(storageScope ? `${storageScope}:${id}` : id, async () => {
         if (signal.aborted) throw signal.reason
         if (!entry.created) {
           try {
-            const session = await createSession(id, signal)
-            if (openingChat(source)?.id !== id) throw new Error('This chat was closed.')
+            const session = await createSession(id, signal, profile)
+            if (openingChat(source, storageScope)?.id !== id)
+              throw new Error('This chat was closed.')
             void cacheCreatedSession(query, session)
-            rememberOpeningChat(source, { id, created: true })
+            rememberOpeningChat(source, { id, created: true }, storageScope)
           } catch (error) {
             if (error instanceof ApiError && !isAdmissionUncertain(error))
-              rememberOpeningChat(source)
+              rememberOpeningChat(source, undefined, storageScope)
             throw error
           }
         }
-        const tracked = runTracking(id)
+        const tracked = runTracking(id, storageScope)
         if (!tracked) {
           if (previous) {
             try {
-              if ((await readSessionMessages(query, id)).length)
+              if ((await readSessionMessages(query, id, profile)).length)
                 throw new Error('This chat already has a message. Open it to check the result.')
             } catch (error) {
-              if (error instanceof ApiError && error.status === 404) rememberOpeningChat(source)
+              if (error instanceof ApiError && error.status === 404)
+                rememberOpeningChat(source, undefined, storageScope)
               throw error
             }
           }
           if (!previous) query.setQueryData(sessionKeys.messages(id), [])
         }
         if (signal.aborted) throw signal.reason
-        if (openingChat(source)?.id !== id) throw new Error('This chat was closed.')
+        if (openingChat(source, storageScope)?.id !== id) throw new Error('This chat was closed.')
         if (!(await admit(id, prompt, model)))
           throw new Error(
             turnStore.getState()[id]?.error ??
               'This chat already has a run. Open it to check the result.',
           )
-        rememberOpeningChat(source)
+        rememberOpeningChat(source, undefined, storageScope)
+        signal.throwIfAborted()
         return id
       })
     } finally {
@@ -858,9 +869,9 @@ export function useRunController() {
       if (control.kind === 'approval') {
         const choice = value as ApprovalChoice
         if (!control.choices.includes(choice)) return
-        await respondToApproval(run.id, identity, choice)
+        await respondToApproval(run.id, identity, choice, profile)
       } else {
-        await respondToClarification(run.id, identity, value)
+        await respondToClarification(run.id, identity, value, profile)
       }
       update(id, run, (turn) => ({
         ...turn,
@@ -899,10 +910,11 @@ export function useRunController() {
       run.controller.abort()
       active.current.delete(id)
     }
-    const tracked = runTracking(id)
-    if (tracked) forgetRun(id, tracked.kind === 'run' ? tracked.runId : tracked.key)
+    const tracked = runTracking(id, storageScope)
+    if (tracked) forgetRun(id, tracked.kind === 'run' ? tracked.runId : tracked.key, storageScope)
     for (const source of ['chat', 'tasks'] as const) {
-      if (openingChat(source)?.id === id) rememberOpeningChat(source)
+      if (openingChat(source, storageScope)?.id === id)
+        rememberOpeningChat(source, undefined, storageScope)
     }
     stopOpeningTitle(query, id)
     turnStore.setState((current) => {

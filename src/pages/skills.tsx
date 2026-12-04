@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react'
 import { Tabs } from 'radix-ui'
 import { useEffect, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useProfile, useProfilePath } from '@/api/profile-context'
 import {
   dashboardSkillsKey,
   installSkill,
@@ -87,6 +88,8 @@ function SkillCard({
 }
 
 export function SkillsPage() {
+  const profile = useProfile()?.id
+  const path = useProfilePath()
   const [tab, setTab] = useState('installed')
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
@@ -97,8 +100,8 @@ export function SkillsPage() {
   const queryClient = useQueryClient()
   const mutation = useMutation({
     mutationFn: async ({ skill, enabled }: { skill: Skill; enabled: boolean }) => {
-      if (skill.installed) await toggleSkill(skill.name, enabled)
-      else await installSkill(skill.id)
+      if (skill.installed) await toggleSkill(skill.name, enabled, profile)
+      else await installSkill(skill.id, profile)
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: installedSkillsKey })
@@ -149,7 +152,7 @@ export function SkillsPage() {
       className="max-w-[960px]"
       action={
         <Button asChild size="lg" className="h-10 rounded-full px-4">
-          <Link to="/" state={{ draft: createSkillPrompt }}>
+          <Link to={path('/')} state={{ draft: createSkillPrompt }}>
             <Plus />
             Create skill
           </Link>

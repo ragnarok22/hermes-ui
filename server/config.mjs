@@ -3,6 +3,7 @@ import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'nod
 import { loadEnvFile } from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseEnv } from 'node:util'
+import { validProfile } from './profiles.mjs'
 import { normalizeAddress } from './request-security.mjs'
 
 export const loopback = new Set(['localhost', '127.0.0.1', '[::1]'])
@@ -27,25 +28,57 @@ export function parseUrl(value) {
 export const validateKey = (value) =>
   typeof value === 'string' && /^[\x21-\x7e]+$/.test(value) && !/['"`\\]/.test(value)
 
-export function saveGateway(config, url, key) {
+const managedKeysName = 'HERMES_UI_MANAGED_PROFILE_KEYS'
+
+function parseProfileKeys(value, name) {
+  if (!value) return new Map()
+  try {
+    const entries = JSON.parse(value)
+    if (entries && typeof entries === 'object' && !Array.isArray(entries)) {
+      const pairs = Object.entries(entries)
+      if (pairs.every(([id, key]) => validProfile(id) && validateKey(key))) {
+        return new Map(pairs)
+      }
+    }
+  } catch {
+    // Report the variable name only.
+  }
+  throw new Error(`${name} must be a JSON object mapping Hermes profile names to API keys.`)
+}
+
+export function saveGateway(config, url, key, profiles = new Map()) {
   const { envFile } = config
   const previous = existsSync(envFile) ? readFileSync(envFile, 'utf8') : ''
   const entries = []
   if (!config.url) entries.push(`HERMES_URL='${url.href}'`)
-  if (!config.key) entries.push(`HERMES_API_KEY='${key}'`)
+  if (!config.key && key) entries.push(`HERMES_API_KEY='${key}'`)
+  let contents = previous
+  if (profiles.size) {
+    const managed = parseProfileKeys(parseEnv(previous)[managedKeysName], managedKeysName)
+    for (const [id, profileKey] of profiles) managed.set(id, profileKey)
+    const serialized = `${managedKeysName}='${JSON.stringify(Object.fromEntries(managed))}'`
+    const line = new RegExp(`^${managedKeysName}='[^'\\r\\n]*'\\r?$`, 'm')
+    if (line.test(contents)) contents = contents.replace(line, () => serialized)
+    else entries.push(serialized)
+  }
   const temporary = `${envFile}.${randomUUID()}.tmp`
-  const separator = previous && !previous.endsWith('\n') ? '\n' : ''
+  const separator = contents && !contents.endsWith('\n') ? '\n' : ''
   try {
-    writeFileSync(temporary, previous + separator + entries.join('\n') + '\n', {
-      mode: 0o600,
-      flag: 'wx',
-    })
+    writeFileSync(
+      temporary,
+      contents + (entries.length ? separator + entries.join('\n') + '\n' : ''),
+      {
+        mode: 0o600,
+        flag: 'wx',
+      },
+    )
     renameSync(temporary, envFile)
   } finally {
     rmSync(temporary, { force: true })
   }
   config.url = url
   config.key = key
+  config.profileKeys = new Map([...(config.profileKeys ?? []), ...profiles])
 }
 
 export function configure() {
@@ -54,10 +87,7 @@ export function configure() {
   const hasEnvFile = existsSync(envFile)
   if (hasEnvFile) loadEnvFile(envFile)
 
-  const storedGateway =
-    hasEnvFile && (!process.env.HERMES_URL || !process.env.HERMES_API_KEY)
-      ? parseEnv(readFileSync(envFile, 'utf8'))
-      : {}
+  const storedGateway = hasEnvFile ? parseEnv(readFileSync(envFile, 'utf8')) : {}
   const address = process.env.HERMES_URL || storedGateway.HERMES_URL
   const url = parseUrl(address)
   const key = process.env.HERMES_API_KEY || storedGateway.HERMES_API_KEY || undefined
@@ -66,6 +96,10 @@ export function configure() {
       'Review HERMES_URL and HERMES_API_KEY. The URL must be HTTP(S) and the key must be a bearer token.',
     )
   }
+  const profileKeys = new Map([
+    ...parseProfileKeys(storedGateway[managedKeysName], managedKeysName),
+    ...parseProfileKeys(process.env.HERMES_PROFILE_KEYS, 'HERMES_PROFILE_KEYS'),
+  ])
   const port = Number(process.env.PORT ?? 8080)
   if (!Number.isInteger(port) || port < 1 || port > 65535)
     throw new Error('PORT must be an integer between 1 and 65535.')
@@ -90,18 +124,23 @@ export function configure() {
   }
   const dashboardUrl = parseUrl(process.env.HERMES_DASHBOARD_URL)
   const dashboardToken = process.env.HERMES_DASHBOARD_TOKEN
+  const dashboardProfile = process.env.HERMES_DASHBOARD_PROFILE
   const memoryToken = process.env.HERMES_MEMORY_READ_TOKEN
   const host = process.env.HOST || '127.0.0.1'
-  if (process.env.HERMES_DASHBOARD_URL || dashboardToken) {
-    if (!dashboardUrl || !validateKey(dashboardToken)) {
+  if (process.env.HERMES_DASHBOARD_URL || dashboardToken || dashboardProfile) {
+    if (
+      !dashboardUrl ||
+      !validateKey(dashboardToken) ||
+      (dashboardProfile && !validProfile(dashboardProfile))
+    ) {
       throw new Error(
-        'Set both HERMES_DASHBOARD_URL and HERMES_DASHBOARD_TOKEN to use Dashboard features.',
+        'Set HERMES_DASHBOARD_URL and HERMES_DASHBOARD_TOKEN, and use a valid HERMES_DASHBOARD_PROFILE if specified.',
       )
     }
   }
   const dashboard =
     dashboardUrl && dashboardToken
-      ? { url: dashboardUrl, token: dashboardToken, memoryToken }
+      ? { url: dashboardUrl, token: dashboardToken, memoryToken, profile: dashboardProfile }
       : undefined
   if (memoryToken) {
     if (!dashboard || !validateKey(memoryToken) || memoryToken === dashboard.token) {
@@ -117,5 +156,5 @@ export function configure() {
       throw new Error('Memory requires a loopback Dashboard URL and a loopback HOST for Hermes UI.')
     }
   }
-  return { url, key, envFile, port, publicOrigin, trustedProxyIps, dashboard, host }
+  return { url, key, profileKeys, envFile, port, publicOrigin, trustedProxyIps, dashboard, host }
 }

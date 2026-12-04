@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useProfile, useProfilePath } from '@/api/profile-context'
 import { ArrowUp, CalendarClock, CircleAlert, Clock, Plus, Send, Terminal } from 'lucide-react'
 import { useActionState, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -166,11 +167,12 @@ function ScheduledTaskRow({
   job: HermesJob
   onEdit: (trigger: HTMLButtonElement | null) => void
 }) {
+  const profile = useProfile()?.id
   const [dialog, setDialog] = useState<RenameDeleteAction['type']>()
   const query = useQueryClient()
   const action = useMutation({
     mutationFn: (choice: 'pause' | 'resume' | 'run' | 'delete') =>
-      choice === 'delete' ? deleteJob(job.id) : controlJob(job.id, choice),
+      choice === 'delete' ? deleteJob(job.id, profile) : controlJob(job.id, choice, profile),
     onSuccess: () => {
       setDialog(undefined)
       void query.invalidateQueries({ queryKey: jobsKey })
@@ -223,12 +225,14 @@ function ScheduledTaskRow({
 }
 
 export function TasksPage() {
+  const storageScope = useProfile()?.storageScope
+  const path = useProfilePath()
   const jobs = useJobs()
   const { openConversation } = useRuns()
   const navigate = useNavigate()
   const [draft, setDraft] = useState('')
   const [editor, setEditor] = useState<{ job?: HermesJob; trigger: HTMLButtonElement | null }>()
-  const [opening, setOpening] = useState(() => openingChat('tasks'))
+  const [opening, setOpening] = useState(() => openingChat('tasks', storageScope))
   const [dismissedError, setDismissedError] = useState<Error | null>(null)
   const taskInput = useRef<HTMLInputElement>(null)
   const hasDraft = Boolean(draft.trim())
@@ -245,10 +249,10 @@ export function TasksPage() {
       // The run controller updates chat history on creation and the task list when the run ends.
       const id = await openConversation({ text, attachments: [] }, undefined, 'tasks')
       setOpening(undefined)
-      void navigate('/c/' + encodeURIComponent(id))
+      void navigate(path('/c/' + encodeURIComponent(id)))
       return null
     } catch (error) {
-      setOpening(openingChat('tasks'))
+      setOpening(openingChat('tasks', storageScope))
       return error instanceof Error ? error : new Error('Could not create the chat.')
     }
   }, null)
@@ -302,7 +306,7 @@ export function TasksPage() {
           opening={opening}
           failed={Boolean(error)}
           onReset={() => {
-            rememberOpeningChat('tasks')
+            rememberOpeningChat('tasks', undefined, storageScope)
             setOpening(undefined)
             setDismissedError(askError)
           }}

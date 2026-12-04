@@ -2,6 +2,7 @@ import { ArrowUp, ArrowUpRight, RefreshCw } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { Link, useLocation, useOutletContext } from 'react-router-dom'
 import { isRecord } from '@/api/client'
+import { useProfilePath } from '@/api/profile-context'
 import { getServerStatus } from '@/api/server-health'
 import { uiVersion, type Release } from '@/api/updates'
 import type { AppLayoutContext } from '@/components/app-layout'
@@ -84,6 +85,7 @@ function DiagnosticCheck({
   value: unknown
   gatewayState?: string
 }) {
+  const path = useProfilePath()
   const check = isRecord(value) ? value : {}
   const status =
     typeof check.status === 'string' && Object.hasOwn(checkStatuses, check.status)
@@ -130,7 +132,7 @@ function DiagnosticCheck({
       )}
       {cleanupDraft && (
         <Button asChild variant="outline" size="sm" className="mt-3 rounded-full">
-          <Link to="/" state={{ draft: cleanupDraft }}>
+          <Link to={path('/')} state={{ draft: cleanupDraft }}>
             Get cleanup recommendations
           </Link>
         </Button>
@@ -150,6 +152,7 @@ function VersionUpdateActions({
   installed?: string
   update: Release
 }) {
+  const path = useProfilePath()
   const updateDraft =
     name === 'Hermes UI' && installed
       ? [
@@ -165,7 +168,7 @@ function VersionUpdateActions({
     <div className="flex flex-col items-end gap-1.5">
       {updateDraft && (
         <Button asChild className="rounded-full px-3">
-          <Link to="/" state={{ draft: updateDraft }} aria-label="Update Hermes UI">
+          <Link to={path('/')} state={{ draft: updateDraft }} aria-label="Update Hermes UI">
             <ArrowUp aria-hidden="true" />
             Update
           </Link>

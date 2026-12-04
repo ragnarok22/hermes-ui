@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { request } from './client'
+import { useProfile } from './profile-context'
 
 export type ModelSelection = { model: string; provider: string }
 
@@ -29,10 +30,11 @@ export function modelKey({ model, provider }: ModelSelection) {
 }
 
 export function useModels(enabled = true) {
+  const profile = useProfile()?.id
   return useQuery({
     queryKey: ['hermes', 'models'],
     queryFn: ({ signal }) =>
-      request<ModelInventory>('/api/model/options?include_unconfigured=false', { signal }),
+      request<ModelInventory>('/api/model/options?include_unconfigured=false', { signal, profile }),
     enabled,
     staleTime: 60_000,
   })

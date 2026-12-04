@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { request } from './client'
+import { useProfile } from './profile-context'
 
 type Capabilities = {
   object: 'hermes.api_server.capabilities'
@@ -9,9 +10,10 @@ type Capabilities = {
 }
 
 export function useCapabilities() {
+  const profile = useProfile()?.id
   return useQuery({
     queryKey: ['hermes', 'capabilities'],
-    queryFn: ({ signal }) => request<Capabilities>('/v1/capabilities', { signal }),
+    queryFn: ({ signal }) => request<Capabilities>('/v1/capabilities', { signal, profile }),
     staleTime: 60_000,
   })
 }

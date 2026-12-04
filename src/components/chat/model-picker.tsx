@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { isMeteredProvider } from '@/lib/model-billing'
-import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
+import { useSelectedModel, useSelectModel } from '@/stores/model-selection'
 import { ProviderLogo } from './provider-logo'
 
 type ModelOption = {
@@ -98,7 +98,7 @@ export const ModelPicker = memo(function ModelPicker({
   const [open, setOpen] = useState(false)
   const catalog = useModels()
   const selected = useSelectedModel(sessionId)
-  const select = useModelSelection((state) => state.select)
+  const select = useSelectModel()
   const groups = modelGroups(catalog.data)
   const current = findCurrentOption(
     groups.flatMap((group) => group.options),

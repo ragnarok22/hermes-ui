@@ -6,8 +6,8 @@ Keep the [Hermes gateway running with its API enabled](#enable-the-hermes-api). 
 
 ## When Hermes installs the UI
 
-1. Configure Hermes UI for the active Hermes profile. Use the published [Docker image](#docker) when Docker Compose can reach the gateway, or use the [Node.js setup](#nodejs).
-2. Reuse the existing gateway and API key when available, preserve the profile's configuration, keep services on loopback, and keep credentials out of chat and logs.
+1. Configure Hermes UI for the active Hermes profile and any other profiles the user wants to connect. Use the published [Docker image](#docker) when Docker Compose can reach the gateway, or use the [Node.js setup](#nodejs).
+2. Reuse the existing gateway and API keys when available. If you can already read the selected profiles' keys on this host, set them directly in Hermes UI's private service configuration using [unattended setup](#use-multiple-profiles). Preserve each profile's configuration, keep services on loopback, and keep credentials out of chat and logs.
 3. If restarting the gateway would interrupt the current conversation, tell the user how to resume before restarting it.
 4. [Verify that the UI can reach the gateway](#verify-and-use-the-ui), then give the user the local URL and show them how to start a chat, browse skills, and manage scheduled tasks.
 
@@ -29,6 +29,8 @@ If the API is already enabled and its health check passes, skip to [Docker](#doc
 
 The [Hermes API reference](https://hermes-agent.nousresearch.com/docs/user-guide/features/api-server) and [profile guide](https://hermes-agent.nousresearch.com/docs/user-guide/profiles) cover the gateway settings.
 
+If you use a shared gateway, enable its API listener once. In each named profile's `.env`, set a separate `API_SERVER_KEY`; that profile doesn't need its own listener.
+
 ## Docker
 
 The published image supports Linux on x86-64 and ARM64. If the gateway runs on the same Linux host and listens on loopback, use the default Compose file. It uses [host networking](https://docs.docker.com/engine/network/drivers/host/) so the UI can reach the gateway and listen only on `127.0.0.1`. For a gateway at a private address reachable from the container, see [Private bridge network](#private-bridge-network) before starting the UI. If no release is available yet, use [Node.js](#nodejs).
@@ -48,7 +50,7 @@ The published image supports Linux on x86-64 and ARM64. If the gateway runs on t
    docker compose logs hermes-ui
    ```
 
-3. Open the private link. Enter the gateway's base URL without `/v1` (normally `http://127.0.0.1:8642` with host networking) and its `API_SERVER_KEY`. Then open [http://127.0.0.1:8080](http://127.0.0.1:8080) and [verify the connection](#verify-and-use-the-ui).
+3. Open the private link and enter the profile's `API_SERVER_KEY`. The setup screen already uses `http://127.0.0.1:8642`; change the address if the gateway listens elsewhere. You can [connect more profiles](#use-multiple-profiles) now or later.
 
 The setup link works until setup succeeds or the container restarts. Keep it private. Compose stores the connection in the `hermes-ui-config` volume, which is reused when the container is replaced. For an unattended install, put `HERMES_URL` and `HERMES_API_KEY` in a private `.env.docker` next to `compose.yaml`; Compose also reads other server settings from that file. Use `docker compose stop` and `docker compose start` to stop and resume the service.
 
@@ -134,7 +136,7 @@ npm run build
 npm start
 ```
 
-If the gateway address or key is missing, the UI server starts and prints a private setup link. Open that link and fill in the missing values. On the same machine, the API base URL is normally `http://127.0.0.1:8642`. Use the base URL without a `/v1` suffix and enter the gateway's `API_SERVER_KEY` if prompted.
+If no connection is configured, the UI server starts and prints a private setup link. Open it and enter the profile's `API_SERVER_KEY` if prompted. The setup screen uses `http://127.0.0.1:8642` unless you change the address or already configured it.
 
 Hermes UI checks the gateway and key, then saves the missing settings to its gitignored `.env` with owner-only permissions. The browser does not persist the key. The setup link is valid until setup succeeds or the UI server restarts. Keep it private.
 
@@ -149,6 +151,22 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The local server binds to `
 
 For development, run `npm run dev`. Use the private setup link if the server prints one. Otherwise open the URL Vite prints, normally `http://localhost:5173`.
 
+## Use multiple profiles
+
+With a [shared Hermes gateway](https://hermes-agent.nousresearch.com/docs/user-guide/multi-profile-gateways), use **Add another profile** during setup or **Connect another profile** in the sidebar profile menu. Enter the profile's name in Hermes and its own `API_SERVER_KEY`. If Hermes UI already has a Dashboard connection, it suggests profiles the Dashboard can see. All profiles use the same gateway address; Hermes UI adds `/p/<profile>/` itself. The UI remembers the last profile you opened, and a conversation link always opens the profile it belongs to.
+
+For unattended setup, set `HERMES_PROFILE_KEYS` in the UI server's private `.env` (`.env.docker` for Compose) along with the shared `HERMES_URL`:
+
+```dotenv
+HERMES_URL=http://127.0.0.1:8642
+HERMES_API_KEY=<default-profile-key>
+HERMES_PROFILE_KEYS='{"work":"<work-key>","personal":"<personal-key>"}'
+```
+
+Omit `HERMES_API_KEY` if you only want to connect the named profiles in `HERMES_PROFILE_KEYS`. For an existing Dashboard connection, the optional Dashboard features are available on its original profile. To bind it to another profile, set `HERMES_DASHBOARD_PROFILE` to the profile served by that Dashboard.
+
+Anyone with access to a Hermes UI instance can switch between its connected profiles. Use separate UI instances if different users should have access to different profiles.
+
 ## Verify and use the UI
 
 Check the UI process and the gateway from the UI host.
@@ -157,6 +175,8 @@ Check the UI process and the gateway from the UI host.
 curl -fsS http://127.0.0.1:8080/ui-api/health
 curl -fsS http://127.0.0.1:8080/hermes/v1/capabilities
 ```
+
+For a named profile, add `-H 'X-Hermes-Profile: work'` to the gateway check. Hermes UI supplies the API key.
 
 The health endpoint returns `{"status":"ok"}` when the UI server can respond, even if Hermes is down. A JSON capabilities response confirms that the proxy reached the gateway with its server-side key. A `401` points to a mismatched API key, a `404` may indicate an unsupported endpoint or an incorrect base URL, a `502` indicates an upstream connection problem or redirect, and a `504` indicates a timeout. Adjust the URL or settings and restart the UI server after changing its environment.
 

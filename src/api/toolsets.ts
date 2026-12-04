@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, isRecord, request } from './client'
+import { useProfile } from './profile-context'
 
 export type HermesToolset = {
   name: string
@@ -11,11 +12,13 @@ export type HermesToolset = {
 }
 
 export function useToolsets() {
+  const profile = useProfile()?.id
   return useQuery({
     queryKey: ['hermes', 'toolsets'],
     queryFn: async ({ signal }) => {
       const response = await request<HermesToolset[] | { data: HermesToolset[] }>('/v1/toolsets', {
         signal,
+        profile,
       })
       if (Array.isArray(response)) return response
       if (isRecord(response) && Array.isArray(response.data)) return response.data

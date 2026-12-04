@@ -1,42 +1,52 @@
 import { useQuery } from '@tanstack/react-query'
-import { isRecord, json, request } from './client'
+import { json } from './client'
 
+export type ConnectedProfiles = { configured: true; profiles: string[]; legacyProfile?: string }
 export type SetupStatus =
-  | { configured: true }
-  | { configured: false; needsUrl: boolean; needsKey: boolean }
-export type ConnectionInfo = { url: string; model?: string; skills?: number }
+  | ConnectedProfiles
+  | { configured: false; needsUrl: boolean; needsKey: boolean; legacyProfile?: string }
+
 export const setupStatusKey = ['ui', 'setup'] as const
+export const defaultGatewayAddress = '127.0.0.1:8642'
 
 const errors = {
   already_configured: 'Hermes UI is already configured.',
   setup_in_progress: 'A connection check is in progress. Try again in a moment.',
-  setup_link_required:
-    'Open the private link printed when Hermes UI starts. Restart the UI to get a new link.',
-  invalid_url: 'Enter a valid HTTP or HTTPS base URL without /v1.',
-  invalid_key: 'Enter API_SERVER_KEY without spaces or quotation marks.',
-  key_rejected: 'Hermes rejected the key. Check that it matches API_SERVER_KEY.',
-  gateway_unreachable:
-    'Hermes did not respond. Check the address and port, and make sure the gateway is running.',
-  gateway_timeout: 'The connection to Hermes timed out. Check the connection and try again.',
-  gateway_incompatible:
-    'Hermes did not return its API capabilities. Check that the address points to the gateway.',
+  setup_link_required: 'Open the private setup link printed by Hermes UI.',
+  invalid_url: 'Enter an HTTP or HTTPS address without /v1.',
+  invalid_profile: 'Enter the profile name as it appears in Hermes.',
+  invalid_profiles: 'Enter at least one profile and its API key.',
+  duplicate_profile: 'This profile has already been entered or connected.',
+  invalid_key: 'Enter the API key from this Hermes profile.',
+  key_rejected: 'Hermes rejected this key. Use the API_SERVER_KEY for this profile.',
+  gateway_timeout: 'Hermes did not respond in time. Check that the gateway is running.',
+  gateway_incompatible: 'Could not reach the Hermes API. Check the address and try again.',
   gateway_auth_disabled: 'Set API_SERVER_KEY on the gateway so it can verify the key.',
+  profile_unavailable:
+    'This profile is not available on the gateway. Check its name and that it is running.',
   setup_save_failed:
-    'The server could not save the configuration. Check the environment file permissions.',
+    'Could not save the connection. Check the server’s configuration file permissions.',
+  profiles_failed: 'Some profiles could not connect.',
 } as const
 
-type ErrorCode = keyof typeof errors
+export type SetupErrorCode = keyof typeof errors
+
+function errorCode(value: unknown): SetupErrorCode | undefined {
+  if (typeof value === 'string' && Object.hasOwn(errors, value)) return value as SetupErrorCode
+}
 
 export class SetupError extends Error {
-  readonly code: ErrorCode
-  readonly field?: 'url' | 'key'
+  readonly code?: SetupErrorCode
+  readonly rows: (SetupErrorCode | undefined)[]
 
-  constructor(code: ErrorCode, field?: 'url' | 'key') {
-    super(errors[code])
+  constructor(code?: SetupErrorCode, rows: (SetupErrorCode | undefined)[] = []) {
+    super(code ? errors[code] : 'Could not connect to the Hermes UI server.')
     this.code = code
-    this.field = field
+    this.rows = rows
   }
 }
+
+export const profileError = (code?: SetupErrorCode) => (code ? errors[code] : undefined)
 
 export function useSetupStatus() {
   return useQuery({
@@ -52,50 +62,42 @@ export function useSetupStatus() {
   })
 }
 
-export async function setupRequest<T>(
-  path: '' | '/check',
-  token: string,
-  body: unknown,
+export function useProfileSuggestions(token: string | null | undefined) {
+  return useQuery({
+    queryKey: ['ui', 'profile-suggestions', token !== undefined],
+    enabled: token !== null,
+    staleTime: 30_000,
+    queryFn: async ({ signal }): Promise<string[]> => {
+      const response = await fetch('/ui-api/profiles/suggestions', {
+        cache: 'no-store',
+        signal,
+        headers: token ? { 'X-Hermes-Setup-Token': token } : undefined,
+      })
+      if (!response.ok) return []
+      const data = await response.json()
+      return data.profiles
+    },
+  })
+}
+
+export async function connectProfiles(
+  token: string | undefined,
+  body: { url?: string; profiles: { id: string; key: string }[] },
   signal: AbortSignal,
-): Promise<T> {
-  const response = await fetch(`/ui-api/setup${path}`, {
-    ...json('POST', body, { 'X-Hermes-Setup-Token': token }),
+): Promise<ConnectedProfiles> {
+  const response = await fetch(token ? '/ui-api/setup' : '/ui-api/profiles', {
+    ...json('POST', body, token ? { 'X-Hermes-Setup-Token': token } : undefined),
     cache: 'no-store',
     signal,
   })
   if (!response.ok) {
-    const data: unknown = await response.json().catch((error: unknown) => {
-      if (signal.aborted) throw error
-      return undefined
-    })
-    const code = isRecord(data) ? data.code : undefined
-    if (typeof code !== 'string' || !Object.hasOwn(errors, code)) {
-      throw new Error('Hermes UI could not complete setup.')
-    }
-    if (code === 'invalid_key' || code === 'key_rejected') throw new SetupError(code, 'key')
-    if (code === 'invalid_url' || code === 'gateway_unreachable' || code === 'gateway_timeout')
-      throw new SetupError(code, 'url')
-    throw new SetupError(code as ErrorCode)
+    const data = response.headers.get('Content-Type')?.includes('application/json')
+      ? await response.json().catch(() => null)
+      : null
+    throw new SetupError(
+      errorCode(data?.code),
+      Array.isArray(data?.errors) ? data.errors.map(errorCode) : [],
+    )
   }
   return response.json()
-}
-
-export async function readConnectionInfo(
-  url: string,
-  signal: AbortSignal,
-): Promise<ConnectionInfo> {
-  const timedSignal = AbortSignal.any([signal, AbortSignal.timeout(4000)])
-  const [models, skills] = await Promise.allSettled([
-    request<unknown>('/api/model/options?include_unconfigured=false', { signal: timedSignal }),
-    request<unknown>('/v1/skills', { signal: timedSignal }),
-  ])
-  const model =
-    models.status === 'fulfilled' && isRecord(models.value) ? models.value.model : undefined
-  const data = skills.status === 'fulfilled' ? skills.value : undefined
-  const list = isRecord(data) ? data.data : data
-  return {
-    url,
-    model: typeof model === 'string' ? model : undefined,
-    skills: Array.isArray(list) ? list.length : undefined,
-  }
 }

@@ -6,6 +6,7 @@ export async function* readSse(
   path: `/${string}`,
   signal: AbortSignal,
   lastId?: string,
+  profile?: string,
 ): AsyncGenerator<SseMessage> {
   const headers = new Headers({ Accept: 'text/event-stream' })
   if (lastId !== undefined) headers.set('Last-Event-ID', lastId)
@@ -22,6 +23,7 @@ export async function* readSse(
 
   try {
     const response = await hermesFetch(path, {
+      profile,
       headers,
       signal: AbortSignal.any([signal, idle.signal]),
     })

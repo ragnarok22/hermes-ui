@@ -18,10 +18,17 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-export async function hermesFetch(path: `/${string}`, init: RequestInit = {}) {
+type HermesRequestInit = RequestInit & { profile?: string }
+
+export async function hermesFetch(
+  path: `/${string}`,
+  { profile, ...init }: HermesRequestInit = {},
+) {
   let response: Response
   try {
-    response = await fetch('/hermes' + path, { ...init, cache: 'no-store' })
+    const headers = new Headers(init.headers)
+    if (profile) headers.set('X-Hermes-Profile', profile)
+    response = await fetch('/hermes' + path, { ...init, headers, cache: 'no-store' })
   } catch (error) {
     if (init.signal?.aborted) throw error
     throw new ApiError('Could not connect to Hermes.', 0)
@@ -52,7 +59,7 @@ export async function hermesFetch(path: `/${string}`, init: RequestInit = {}) {
   return response
 }
 
-export async function request<T>(path: `/${string}`, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: `/${string}`, init: HermesRequestInit = {}): Promise<T> {
   const response = await hermesFetch(path, init)
   if (response.status === 204) return undefined as T
   return response.json()

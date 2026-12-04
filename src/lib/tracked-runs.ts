@@ -1,12 +1,14 @@
 import type { ModelSelection } from '../api/models.ts'
 import type { ReasoningMode } from './chat-copy.ts'
 
-const runPrefix = 'hermes-ui:active-run:'
-const openingPrefix = 'hermes-ui:opening-chat:'
+const runPrefix = 'active-run'
+const openingPrefix = 'opening-chat'
 // Leave a margin before Hermes can expire this admission and accept the key again.
 const replayWindow = 23 * 60 * 60 * 1_000
 const opaqueId = /^[a-z0-9-]{1,64}$/
 const fallback = new Map<string, string | undefined>()
+const scopedKey = (prefix: string, id: string, profile?: string) =>
+  profile ? `hermes-ui:profile:${profile}:${prefix}:${id}` : `hermes-ui:${prefix}:${id}`
 
 export type ConversationSource = 'chat' | 'tasks'
 export type OpeningChat = { id: string; created: boolean }
@@ -43,8 +45,11 @@ function write(key: string, value?: string, tab = false) {
   }
 }
 
-export function runTracking(sessionId: string): PendingAdmission | TrackedRun | undefined {
-  const raw = read(runPrefix + sessionId)
+export function runTracking(
+  sessionId: string,
+  profile?: string,
+): PendingAdmission | TrackedRun | undefined {
+  const raw = read(scopedKey(runPrefix, sessionId, profile))
   if (!raw) return
   if (!raw.startsWith('{')) return { kind: 'run', runId: raw } // Previous UI versions.
   try {
@@ -77,23 +82,32 @@ export function runTracking(sessionId: string): PendingAdmission | TrackedRun | 
   }
 }
 
-export function rememberAdmission(sessionId: string, admission: PendingAdmission) {
-  write(runPrefix + sessionId, JSON.stringify(admission))
+export function rememberAdmission(
+  sessionId: string,
+  admission: PendingAdmission,
+  profile?: string,
+) {
+  write(scopedKey(runPrefix, sessionId, profile), JSON.stringify(admission))
 }
 
-export function trackRun(sessionId: string, runId: string, { before, openingTurn }: TurnAnchor) {
+export function trackRun(
+  sessionId: string,
+  runId: string,
+  { before, openingTurn }: TurnAnchor,
+  profile?: string,
+) {
   const entry: TrackedRun = { kind: 'run', runId, before, openingTurn }
-  write(runPrefix + sessionId, JSON.stringify(entry))
+  write(scopedKey(runPrefix, sessionId, profile), JSON.stringify(entry))
 }
 
-export function forgetRun(sessionId: string, identity: string) {
-  const current = runTracking(sessionId)
+export function forgetRun(sessionId: string, identity: string, profile?: string) {
+  const current = runTracking(sessionId, profile)
   if (current && (current.kind === 'admission' ? current.key : current.runId) === identity)
-    write(runPrefix + sessionId)
+    write(scopedKey(runPrefix, sessionId, profile))
 }
 
-export function openingChat(source: ConversationSource): OpeningChat | undefined {
-  const raw = read(openingPrefix + source, true)
+export function openingChat(source: ConversationSource, profile?: string): OpeningChat | undefined {
+  const raw = read(scopedKey(openingPrefix, source, profile), true)
   if (!raw) return
   try {
     const entry = JSON.parse(raw) as OpeningChat
@@ -103,8 +117,12 @@ export function openingChat(source: ConversationSource): OpeningChat | undefined
   }
 }
 
-export function rememberOpeningChat(source: ConversationSource, entry?: OpeningChat) {
-  write(openingPrefix + source, entry && JSON.stringify(entry), true)
+export function rememberOpeningChat(
+  source: ConversationSource,
+  entry?: OpeningChat,
+  profile?: string,
+) {
+  write(scopedKey(openingPrefix, source, profile), entry && JSON.stringify(entry), true)
 }
 
 export function canReplayAdmission(

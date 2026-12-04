@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { matchPath, useLocation, useNavigate } from 'react-router-dom'
+import { useProfile, useProfilePath } from '@/api/profile-context'
 import {
   cacheRenamedSession,
   deleteSession,
@@ -12,6 +13,8 @@ import { RenameDeleteActions, type RenameDeleteAction } from '@/components/renam
 import { useRuns, useRunState } from '@/hooks/use-hermes-runs'
 
 export function SessionActions({ id, title }: { id: string; title: string }) {
+  const profile = useProfile()?.id
+  const path = useProfilePath()
   const { discardConversation } = useRuns()
   const locked = useRunState((turns) => Boolean(turns[id]?.running || turns[id]?.checking))
   const [action, setAction] = useState<RenameDeleteAction['type']>()
@@ -20,16 +23,14 @@ export function SessionActions({ id, title }: { id: string; title: string }) {
   const location = useLocation()
   const mutation = useMutation({
     mutationFn: async (choice: RenameDeleteAction) => {
-      if (choice.type === 'rename') return (await renameSession(id, choice.name)).session
-      await deleteSession(id)
+      if (choice.type === 'rename') return (await renameSession(id, choice.name, profile)).session
+      await deleteSession(id, profile)
     },
     onSuccess: (session, choice) => {
       setAction(undefined)
       if (session) void cacheRenamedSession(query, session)
       if (choice.type === 'delete') {
         discardConversation(id)
-        if (matchPath('/c/:id', location.pathname)?.params.id === id)
-          void navigate('/', { replace: true })
         query.removeQueries({ queryKey: sessionKeys.detail(id) })
         query.removeQueries({ queryKey: sessionKeys.messages(id) })
         void resetSessionHistory(query, id)
@@ -46,7 +47,17 @@ export function SessionActions({ id, title }: { id: string; title: string }) {
         if (nextAction) mutation.reset()
         setAction(nextAction)
       }}
-      onSubmit={mutation.mutate}
+      onSubmit={(choice) =>
+        mutation.mutate(choice, {
+          onSuccess: () => {
+            if (
+              choice.type === 'delete' &&
+              matchPath(path('/c/:id'), location.pathname)?.params.id === id
+            )
+              void navigate(path('/'), { replace: true })
+          },
+        })
+      }
       isPending={mutation.isPending}
       error={
         mutation.error && (

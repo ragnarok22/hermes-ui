@@ -15,8 +15,9 @@ import {
   Sun,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useJobs } from '@/api/jobs'
+import { profileHome, useProfile, useProfilePath } from '@/api/profile-context'
 import { getServerStatus, useServerHealth } from '@/api/server-health'
 import {
   sessionPageHasMore,
@@ -26,6 +27,8 @@ import {
 } from '@/api/sessions'
 import { uiVersion, useUpdates } from '@/api/updates'
 import hermesLogo from '@/assets/hermes-logo.webp'
+import { ConnectProfilesForm } from '@/components/connect-profiles-form'
+import { ProfileSwitcher } from '@/components/profile-switcher'
 import { RequestState } from '@/components/request-state'
 import { SessionActions } from '@/components/session-actions'
 import { StatusLabel } from '@/components/server-status'
@@ -103,11 +106,12 @@ function ChatHistoryRow({
 }) {
   const openingPreview = useRunState((turns) => turns[session.id]?.openingPreview)
   const title = sessionTitle(session, openingPreview)
+  const path = useProfilePath()
   return (
     <li className="chat-history-row flex items-center rounded-lg pr-0.5">
       <NavLink
         end
-        to={'/c/' + encodeURIComponent(session.id)}
+        to={path('/c/' + encodeURIComponent(session.id))}
         onClick={onNavigate}
         className="relative flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 text-[13px] text-muted-foreground hover:text-sidebar-foreground focus-visible:-outline-offset-2 aria-[current=page]:font-medium aria-[current=page]:text-sidebar-foreground md:min-h-8"
         title={title}
@@ -130,13 +134,14 @@ function SidebarNavigation({
   onSearch: (trigger: HTMLButtonElement) => void
 }) {
   const jobs = useJobs()
+  const path = useProfilePath()
   const activeJobs = jobs.data?.filter(({ enabled }) => enabled).length ?? 0
 
   return (
     <nav aria-label="Main navigation" className="flex flex-col gap-0.5">
       <NavLink
         end
-        to="/"
+        to={path('/')}
         onClick={onNavigate}
         className={activeNav}
         title={collapsed ? 'New chat' : undefined}
@@ -154,7 +159,7 @@ function SidebarNavigation({
         <span className={cn('truncate', sidebarLabelClasses)}>Search chats</span>
       </button>
       <NavLink
-        to="/skills"
+        to={path('/skills')}
         onClick={onNavigate}
         className={activeNav}
         title={collapsed ? 'Skills' : undefined}
@@ -163,7 +168,7 @@ function SidebarNavigation({
         <span className={cn('truncate', sidebarLabelClasses)}>Skills</span>
       </NavLink>
       <NavLink
-        to="/memory"
+        to={path('/memory')}
         onClick={onNavigate}
         className={activeNav}
         title={collapsed ? 'Memory' : undefined}
@@ -172,7 +177,7 @@ function SidebarNavigation({
         <span className={cn('truncate', sidebarLabelClasses)}>Memory</span>
       </NavLink>
       <NavLink
-        to="/tasks"
+        to={path('/tasks')}
         onClick={onNavigate}
         className={activeNav}
         title={collapsed ? 'Scheduled tasks' : undefined}
@@ -196,6 +201,7 @@ function SidebarFooter({
   onNavigate?: () => void
   updateAvailable: boolean
 }) {
+  const path = useProfilePath()
   const theme = usePreferences((state) => state.theme)
   const toggleTheme = usePreferences((state) => state.toggleTheme)
   const systemDark = useSyncExternalStore(
@@ -211,7 +217,7 @@ function SidebarFooter({
     <div className="mt-1 shrink-0 border-t border-sidebar-border pt-2">
       {updateAvailable && (
         <Link
-          to="/diagnostics#updates"
+          to={path('/diagnostics#updates')}
           onClick={onNavigate}
           title="Update available"
           className={cn(
@@ -232,7 +238,7 @@ function SidebarFooter({
       )}
       <div className="relative pr-[50px] group-data-[collapsible=icon]/sidebar:pr-0 group-data-[collapsible=icon]/sidebar:pb-10 motion-safe:transition-[padding] motion-safe:duration-200 motion-safe:ease-in-out">
         <NavLink
-          to="/diagnostics"
+          to={path('/diagnostics')}
           onClick={onNavigate}
           className={({ isActive }) =>
             cn(
@@ -293,6 +299,7 @@ function SidebarContent({
   onToggle,
   onSearch,
   onNavigate,
+  onAddProfile,
   health,
   updateAvailable,
 }: {
@@ -300,9 +307,11 @@ function SidebarContent({
   onToggle: () => void
   onSearch: (trigger: HTMLButtonElement) => void
   onNavigate?: () => void
+  onAddProfile: (trigger: HTMLButtonElement | null) => void
   health: ReturnType<typeof useServerHealth>
   updateAvailable: boolean
 }) {
+  const path = useProfilePath()
   const { head, older, hasMore } = useSessionHistory()
   const [mountedAt] = useState(Date.now)
   const now = new Date(
@@ -340,7 +349,7 @@ function SidebarContent({
     <div className="flex h-full w-full flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar px-2 pt-[max(10px,env(safe-area-inset-top))] pb-[max(10px,env(safe-area-inset-bottom))] [scrollbar-width:none]">
       <div className="relative flex h-[50px] shrink-0 items-center pt-1 pb-2.5 pl-1.5">
         <Link
-          to="/"
+          to={path('/')}
           onClick={onNavigate}
           inert={collapsed}
           className={cn(
@@ -365,6 +374,7 @@ function SidebarContent({
         </Button>
       </div>
 
+      <ProfileSwitcher collapsed={collapsed} onAdd={onAddProfile} />
       <SidebarNavigation collapsed={collapsed} onNavigate={onNavigate} onSearch={onSearch} />
 
       <nav
@@ -452,6 +462,7 @@ function SidebarContent({
 }
 
 function ChatSearch({ onSelect }: { onSelect: () => void }) {
+  const path = useProfilePath()
   const [query, setQuery] = useState('')
   const [resultLimit, setResultLimit] = useState(searchResultsPerPage)
   const { head, older, hasMore } = useSessionHistory()
@@ -510,7 +521,11 @@ function ChatSearch({ onSelect }: { onSelect: () => void }) {
       <ul className="max-h-[45dvh] overflow-y-auto">
         {results.slice(0, resultLimit).map(({ id, title }) => (
           <li key={id}>
-            <Link to={'/c/' + encodeURIComponent(id)} onClick={onSelect} className={navClasses}>
+            <Link
+              to={path('/c/' + encodeURIComponent(id))}
+              onClick={onSelect}
+              className={navClasses}
+            >
               <span className="truncate">{title}</span>
             </Link>
           </li>
@@ -548,6 +563,8 @@ export type AppLayoutContext = {
 }
 
 export function AppLayout() {
+  const profile = useProfile()
+  const navigate = useNavigate()
   const health = useServerHealth()
   const updates = useUpdates()
   const releases = updates.isError ? undefined : updates.data
@@ -564,9 +581,11 @@ export function AppLayout() {
   )
   const [drawerRoute, setDrawerRoute] = useState<string>()
   const [searchOpen, setSearchOpen] = useState(false)
+  const [addProfileOpen, setAddProfileOpen] = useState(false)
   const location = useLocation()
   const mobileTrigger = useRef<HTMLButtonElement>(null)
   const searchTrigger = useRef<HTMLButtonElement>(null)
+  const addProfileTrigger = useRef<HTMLButtonElement>(null)
   const drawerOpen = drawerRoute === location.key
 
   useEffect(() => {
@@ -594,6 +613,12 @@ export function AppLayout() {
 
   const closeDrawer = () => setDrawerRoute(undefined)
 
+  function openAddProfile(trigger: HTMLButtonElement | null) {
+    addProfileTrigger.current = drawerOpen ? mobileTrigger.current : trigger
+    closeDrawer()
+    setAddProfileOpen(true)
+  }
+
   return (
     <div className="flex h-dvh overflow-hidden bg-background text-[15px]">
       <Sidebar id="desktop-sidebar" open={desktopOpen}>
@@ -601,6 +626,7 @@ export function AppLayout() {
           collapsed={!desktopOpen}
           onToggle={() => setDesktopOpen(!desktopOpen)}
           onSearch={openSearch}
+          onAddProfile={openAddProfile}
           health={health}
           updateAvailable={updateAvailable}
         />
@@ -614,6 +640,28 @@ export function AppLayout() {
           }}
         >
           {searchOpen && <ChatSearch onSelect={() => setSearchOpen(false)} />}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={addProfileOpen} onOpenChange={setAddProfileOpen}>
+        <DialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            addProfileTrigger.current?.focus()
+          }}
+        >
+          <DialogTitle>Connect another profile</DialogTitle>
+          <DialogDescription>
+            Use a profile and its API key from this Hermes gateway.
+          </DialogDescription>
+          {addProfileOpen && (
+            <ConnectProfilesForm
+              onConnected={(connected, id) => {
+                profile?.onConnected(connected)
+                setAddProfileOpen(false)
+                void navigate(profileHome(id))
+              }}
+            />
+          )}
         </DialogContent>
       </Dialog>
 
@@ -639,7 +687,7 @@ export function AppLayout() {
               showCloseButton={false}
               aria-describedby={undefined}
               onCloseAutoFocus={(event) => {
-                if (searchOpen) event.preventDefault()
+                if (searchOpen || addProfileOpen) event.preventDefault()
               }}
               className="gap-0 md:hidden data-[side=left]:h-dvh data-[side=left]:w-[280px] data-[side=left]:max-w-[85vw] data-[side=left]:border-0"
             >
@@ -648,6 +696,7 @@ export function AppLayout() {
                 onToggle={closeDrawer}
                 onNavigate={closeDrawer}
                 onSearch={openSearch}
+                onAddProfile={openAddProfile}
                 health={health}
                 updateAvailable={updateAvailable}
               />

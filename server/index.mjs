@@ -10,6 +10,7 @@ import { compress } from 'hono/compress'
 import { isConversationPath, renderPageMetadata } from '../shared/page-metadata.ts'
 import { configure, loopback } from './config.mjs'
 import { requestBodyLimit, requestJson } from './http-body.mjs'
+import { defaultProfile, profileConnection, splitGatewayUrl, validProfile } from './profiles.mjs'
 import { isAllowedConnection, secureResponse } from './request-security.mjs'
 import { isConfigured, setupRoutes } from './setup.mjs'
 import { updateRoutes } from './updates.mjs'
@@ -47,7 +48,12 @@ function dashboardRoutes(app, config, relay) {
   const limitDashboardBody = requestBodyLimit(1024 * 1024, proxyBodyError)
   const send = (c, path, { search = '', payload, onlyStatus = false, memory = false } = {}) => {
     const dashboard = config.dashboard
-    if (!dashboard || (memory && !dashboard.memoryToken)) {
+    const dashboardProfile = dashboard?.profile ?? profileConnection(config)?.id ?? defaultProfile
+    if (
+      !dashboard ||
+      c.get('hermesConnection').id !== dashboardProfile ||
+      (memory && !dashboard.memoryToken)
+    ) {
       const feature = memory ? 'Memory' : 'The Dashboard connection'
       return c.json({ error: `${feature} is not configured.` }, 503, {
         'Cache-Control': 'no-store',
@@ -110,7 +116,8 @@ function dashboardRoutes(app, config, relay) {
   // Multiplexed gateway URLs select a profile explicitly. Otherwise the Dashboard
   // is expected to be running on the same profile as the gateway.
   const cronSearch = () => {
-    const profile = config.url?.pathname.match(/\/p\/([a-z0-9_-]+)\/*$/)?.[1]
+    const gateway = config.url && splitGatewayUrl(config.url)
+    const profile = config.dashboard?.profile ?? (gateway?.base !== config.url && gateway?.profile)
     return profile ? new URLSearchParams({ profile }).toString() : ''
   }
   app.get('/hermes/dashboard/api/cron/delivery-targets', (c) =>
@@ -184,6 +191,18 @@ export function createApp(
   app.use('/hermes/*', sameOrigin)
   app.use('/hermes/*', (c, next) => {
     if (!isConfigured(config)) return c.json({ error: 'Hermes is not configured.' }, 503)
+    const id = c.req.header('X-Hermes-Profile')
+    const connection = id === undefined || validProfile(id) ? profileConnection(config, id) : null
+    if (!connection) {
+      return c.json(
+        { error: 'This Hermes profile is not connected.', code: 'profile_unknown' },
+        404,
+        {
+          'Cache-Control': 'no-store',
+        },
+      )
+    }
+    c.set('hermesConnection', connection)
     return next()
   })
   dashboardRoutes(app, config, relay)
@@ -191,17 +210,21 @@ export function createApp(
   app.all('/hermes/*', requestBodyLimit(10 * 1024 * 1024, proxyBodyError), (c) => {
     const request = c.req.raw
     const url = new URL(request.url)
-    const headers = new Headers({ Authorization: `Bearer ${config.key}` })
+    const path = url.pathname.slice('/hermes'.length)
+    let decoded
+    try {
+      decoded = decodeURIComponent(path)
+    } catch {
+      return c.notFound()
+    }
+    if (/^\/+(?:p|dashboard)(?:\/|$)/i.test(decoded)) return c.notFound()
+    const { key, url: base } = c.get('hermesConnection')
+    const headers = new Headers({ Authorization: `Bearer ${key}` })
     for (const name of requestHeaders) {
       const value = request.headers.get(name)
       if (value) headers.set(name, value)
     }
-    return relay(
-      c,
-      upstreamUrl(config.url, url.pathname.slice('/hermes'.length), url.search),
-      headers,
-      c.get('requestBody') ?? undefined,
-    )
+    return relay(c, upstreamUrl(base, path, url.search), headers, c.get('requestBody') ?? undefined)
   })
 
   const root = fileURLToPath(staticRoot)

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, isRecord, json, request } from './client'
+import { useProfile } from './profile-context'
 
 export type HermesJob = {
   id: string
@@ -48,10 +49,11 @@ const dashboardJobsPath = '/dashboard/api/cron/jobs'
 const jobPath = (id: string) => `${jobsPath}/${encodeURIComponent(id)}` as const
 
 export function useJobs() {
+  const profile = useProfile()?.id
   return useQuery({
     queryKey: jobsKey,
     queryFn: ({ signal }) =>
-      request<{ jobs: HermesJob[] }>(`${jobsPath}?include_disabled=true`, { signal }).then(
+      request<{ jobs: HermesJob[] }>(`${jobsPath}?include_disabled=true`, { signal, profile }).then(
         ({ jobs }) => jobs,
       ),
     refetchInterval: 20_000,
@@ -59,10 +61,14 @@ export function useJobs() {
 }
 
 export function useJobDeliveryTargets() {
+  const profile = useProfile()?.id
   return useQuery({
     queryKey: ['hermes', 'dashboard', 'job-delivery-targets'],
     queryFn: async ({ signal }) => {
-      const result = await request<unknown>('/dashboard/api/cron/delivery-targets', { signal })
+      const result = await request<unknown>('/dashboard/api/cron/delivery-targets', {
+        signal,
+        profile,
+      })
       if (!isRecord(result) || !Array.isArray(result.targets))
         throw new ApiError('This Dashboard does not support scheduled task settings.', 501)
       return result.targets.filter(
@@ -80,21 +86,24 @@ export function needsJobDashboard(fields: Partial<JobFields>) {
   return ['no_agent', 'script', 'model', 'provider'].some((key) => Object.hasOwn(fields, key))
 }
 
-export function saveJob(fields: Partial<JobFields>, id?: string) {
+export function saveJob(fields: Partial<JobFields>, id?: string, profile?: string) {
   if (needsJobDashboard(fields)) {
-    if (!id) return request<HermesJob>(dashboardJobsPath, json('POST', fields))
-    return request<HermesJob>(`${dashboardJobsPath}/${encodeURIComponent(id)}`, json('PUT', fields))
+    if (!id) return request<HermesJob>(dashboardJobsPath, { ...json('POST', fields), profile })
+    return request<HermesJob>(`${dashboardJobsPath}/${encodeURIComponent(id)}`, {
+      ...json('PUT', fields),
+      profile,
+    })
   }
-  return request<{ job: HermesJob }>(
-    id ? jobPath(id) : jobsPath,
-    json(id ? 'PATCH' : 'POST', fields),
-  ).then(({ job }) => job)
+  return request<{ job: HermesJob }>(id ? jobPath(id) : jobsPath, {
+    ...json(id ? 'PATCH' : 'POST', fields),
+    profile,
+  }).then(({ job }) => job)
 }
 
-export function deleteJob(id: string) {
-  return request<unknown>(jobPath(id), { method: 'DELETE' })
+export function deleteJob(id: string, profile?: string) {
+  return request<unknown>(jobPath(id), { method: 'DELETE', profile })
 }
 
-export function controlJob(id: string, action: 'pause' | 'resume' | 'run') {
-  return request<unknown>(`${jobPath(id)}/${action}`, { method: 'POST' })
+export function controlJob(id: string, action: 'pause' | 'resume' | 'run', profile?: string) {
+  return request<unknown>(`${jobPath(id)}/${action}`, { method: 'POST', profile })
 }

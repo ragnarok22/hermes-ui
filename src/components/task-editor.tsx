@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useProfile } from '@/api/profile-context'
 import { ChevronRight, CircleHelp } from 'lucide-react'
 import { useId, useRef, useState, type RefObject } from 'react'
 import {
@@ -252,6 +253,7 @@ export function TaskEditor({
   trigger: HTMLButtonElement | null
 }) {
   const [initial] = useState(() => readFields(job))
+  const profile = useProfile()?.id
   const [draft, setDraft] = useState(initial)
   const dialogRef = useRef<HTMLDivElement>(null)
   const scheduleId = useId()
@@ -261,7 +263,7 @@ export function TaskEditor({
   const installed = useSkills(!scriptOnly)
   const query = useQueryClient()
   const submit = useMutation({
-    mutationFn: (fields: Partial<JobFields>) => saveJob(fields, job?.id),
+    mutationFn: (fields: Partial<JobFields>) => saveJob(fields, job?.id, profile),
     onSuccess: () => {
       void query.invalidateQueries({ queryKey: jobsKey })
       onClose()

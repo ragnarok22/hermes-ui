@@ -7,7 +7,7 @@ export function conversationPageTitle(title?: string | null) {
 }
 
 export function isConversationPath(pathname: string) {
-  return /^\/c\/[^/]+\/?$/i.test(pathname)
+  return /^(?:\/p\/[a-z0-9][a-z0-9_-]{0,63})?\/c\/[^/]+\/?$/i.test(pathname)
 }
 
 function escapeHtml(value: string) {

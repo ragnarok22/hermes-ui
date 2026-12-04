@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, isRecord, request } from './client'
+import { useProfile } from './profile-context'
 
 export type ServerHealth = {
   status: 'ok' | 'degraded'
@@ -27,9 +28,12 @@ export function getServerStatus(
   return { label: 'Online', tone: 'healthy' }
 }
 
-export async function fetchServerHealth(signal: AbortSignal): Promise<ServerHealth> {
+export async function fetchServerHealth(
+  signal: AbortSignal,
+  profile?: string,
+): Promise<ServerHealth> {
   const timeout = AbortSignal.timeout(8_000)
-  const options = { signal: AbortSignal.any([signal, timeout]) }
+  const options = { signal: AbortSignal.any([signal, timeout]), profile }
   try {
     const data = await request<unknown>('/health/detailed', options).catch((error: unknown) => {
       if (error instanceof ApiError && error.status === 404)
@@ -62,9 +66,10 @@ export async function fetchServerHealth(signal: AbortSignal): Promise<ServerHeal
 }
 
 export function useServerHealth() {
+  const profile = useProfile()?.id
   return useQuery({
     queryKey: ['hermes', 'server-health'],
-    queryFn: ({ signal }) => fetchServerHealth(signal),
+    queryFn: ({ signal }) => fetchServerHealth(signal, profile),
     staleTime: 30_000,
     refetchInterval: 60_000,
     retry: false,

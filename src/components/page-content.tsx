@@ -1,6 +1,7 @@
 import { Search } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { useProfilePath } from '@/api/profile-context'
 import { TopBar } from '@/components/app-layout'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -69,13 +70,14 @@ export function SearchField({
 }
 
 export function EmptyPage({ title }: { title: string }) {
+  const path = useProfilePath()
   return (
     <>
       <TopBar />
       <div className="m-auto grid justify-items-center gap-4 p-6">
         <h1 className="text-center text-xl font-semibold">{title}</h1>
         <Button asChild className="rounded-full">
-          <Link to="/">New chat</Link>
+          <Link to={path('/')}>New chat</Link>
         </Button>
       </div>
     </>

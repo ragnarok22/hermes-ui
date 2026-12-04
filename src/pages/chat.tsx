@@ -2,6 +2,7 @@ import { Share } from 'lucide-react'
 import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { useHref, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useModels } from '@/api/models'
+import { useProfile, useProfilePath } from '@/api/profile-context'
 import { useMessages, useSession } from '@/api/sessions'
 import { TopBar } from '@/components/app-layout'
 import { Composer } from '@/components/chat/composer'
@@ -27,7 +28,7 @@ import { mergeChatActivity } from '@/lib/chat-history'
 import type { AssistantMessage, ChatActivity, Message, UserMessage } from '@/lib/chat-types'
 import { isMeteredModel } from '@/lib/model-billing'
 import { openingChat, rememberOpeningChat, runTracking } from '@/lib/tracked-runs'
-import { useModelSelection, useSelectedModel } from '@/stores/model-selection'
+import { useSelectedModel, useSelectModel } from '@/stores/model-selection'
 import { conversationPageTitle, homePageTitle } from '../../shared/page-metadata.ts'
 
 const greetingStorageKey = 'hermes-ui:new-chat-greeting'
@@ -55,14 +56,16 @@ export function NewChat() {
 }
 
 function NewChatForm({ initialDraft }: { initialDraft: string }) {
+  const storageScope = useProfile()?.storageScope
+  const path = useProfilePath()
   const [greeting] = useState(getNextGreeting)
   const [draft, setDraft] = useState(initialDraft)
   const [error, setError] = useState<Error>()
   const [creating, setCreating] = useState(false)
-  const [opening, setOpening] = useState(() => openingChat('chat'))
+  const [opening, setOpening] = useState(() => openingChat('chat', storageScope))
   const runs = useRuns()
   const selection = useSelectedModel()
-  const selectModel = useModelSelection((state) => state.select)
+  const selectModel = useSelectModel()
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -93,15 +96,15 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
               setCreating(true)
               setError(undefined)
               try {
-                const existing = openingChat('chat')
-                const tracked = existing && runTracking(existing.id)
+                const existing = openingChat('chat', storageScope)
+                const tracked = existing && runTracking(existing.id, storageScope)
                 const sentModel = tracked?.kind === 'admission' ? tracked.model : selection
                 const id = await runs.openConversation(prompt, selection)
                 if (sentModel) selectModel(sentModel, id)
-                void navigate('/c/' + encodeURIComponent(id))
+                void navigate(path('/c/' + encodeURIComponent(id)))
                 return true
               } catch (cause) {
-                setOpening(openingChat('chat'))
+                setOpening(openingChat('chat', storageScope))
                 setError(cause instanceof Error ? cause : new Error('Could not create the chat.'))
                 return false
               } finally {
@@ -116,7 +119,7 @@ function NewChatForm({ initialDraft }: { initialDraft: string }) {
               opening={opening}
               failed={Boolean(error)}
               onReset={() => {
-                rememberOpeningChat('chat')
+                rememberOpeningChat('chat', undefined, storageScope)
                 setOpening(undefined)
                 setError(undefined)
               }}
@@ -158,7 +161,8 @@ const ShareChat = memo(function ShareChat({ id, messages }: { id: string; messag
 })
 
 function ShareChatDetails({ id, messages }: { id: string; messages: Message[] }) {
-  const path = useHref('/c/' + encodeURIComponent(id))
+  const profilePath = useProfilePath()
+  const path = useHref(profilePath('/c/' + encodeURIComponent(id)))
   const url = new URL(path, window.location.href).href
   const transcript = messages
     .map((message) =>
